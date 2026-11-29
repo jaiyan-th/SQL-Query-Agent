@@ -18,4 +18,6 @@ services:
       - key: GROQ_MODEL
         value: llama-3.3-70b-versatile
       - key: DB_URL
-        value: sqlite:///retail.sqlite
+        sync: false
+      - key: AUTH_SECRET
+        sync: false
