@@ -30,8 +30,36 @@ class AgentError(Exception):
         super().__init__(message)
 
 
-def complete(client, messages, has_images=False):
-    model = config.GROQ_VISION_MODEL if has_images else config.GROQ_MODEL
+def _describe_images(client, question, image_parts):
+    """Extract text/details from attached images using a vision model without tool calling."""
+    vision_prompt = (
+        "Describe all relevant text, table names, column names, numbers, charts, or error messages "
+        "visible in the attached image(s) concisely and accurately so a SQL analyst can answer the user's question."
+    )
+    if question:
+        vision_prompt += f"\nUser question: {question}"
+    vision_messages = [{"role": "user", "content": [{"type": "text", "text": vision_prompt}, *image_parts]}]
+    for model in (config.GROQ_VISION_MODEL, "meta-llama/llama-4-maverick-17b-128e-instruct"):
+        try:
+            msg = client.chat.completions.create(
+                model=model,
+                messages=vision_messages,
+                temperature=0,
+                max_tokens=800,
+            ).choices[0].message
+            if msg and msg.content:
+                return msg.content.strip()
+        except AuthenticationError as exc:
+            raise AgentError(401, "Groq rejected the API key. Update GROQ_API_KEY in backend/.env and restart the backend.") from exc
+        except RateLimitError as exc:
+            raise AgentError(429, "Groq is busy. Please try again in a moment.") from exc
+        except APIError:
+            continue
+    raise AgentError(502, "Could not analyze the attached image with Groq vision. Please retry or use a smaller image.")
+
+
+def complete(client, messages):
+    model = config.GROQ_MODEL
     for attempt in range(3):
         try:
             return client.chat.completions.create(
@@ -41,9 +69,8 @@ def complete(client, messages, has_images=False):
         except AuthenticationError as exc:
             raise AgentError(401, "Groq rejected the API key. Update GROQ_API_KEY in backend/.env and restart the backend.") from exc
         except NotFoundError as exc:
-            fallback = "llama-3.2-90b-vision-preview" if has_images else "openai/gpt-oss-120b"
-            if model != fallback:
-                model = fallback
+            if model != "openai/gpt-oss-120b":
+                model = "openai/gpt-oss-120b"
                 continue
             raise AgentError(502, f"Groq model '{model}' is unavailable for this API key.") from exc
         except RateLimitError as exc:
@@ -51,7 +78,8 @@ def complete(client, messages, has_images=False):
                 raise AgentError(429, "Groq is busy. Please try again in a moment.") from exc
             time.sleep(0.5 * 2 ** attempt)
         except APIError as exc:
-            raise AgentError(502, "Groq could not complete the request. Check the model and network connection, then retry.") from exc
+            detail = str(getattr(exc, "message", "") or exc).splitlines()[0][:180]
+            raise AgentError(502, f"Groq could not complete the request ({detail}). Please retry.") from exc
 
 
 def _build_user_turn(question, attachments):
@@ -78,9 +106,7 @@ def _build_user_turn(question, attachments):
         full_text = prompt_text + "\n\n" + "\n\n".join(file_blocks)
 
     history_text = ((" ".join(labels) + "\n") if labels else "") + prompt_text
-    if image_parts:
-        return [{"type": "text", "text": full_text}, *image_parts], history_text, True
-    return full_text, history_text, False
+    return full_text, history_text, image_parts
 
 
 def run_turn(history, question, attachments=None):
@@ -96,15 +122,18 @@ def run_turn(history, question, attachments=None):
               "For monthly trends, return a chronological YYYY-MM text column and a numeric measure. "
               f"Today is {date.today()}. SQL dialect: {dialect}. "
               "Available schema: " + json.dumps(initial))
-    user_content, _, has_images = _build_user_turn(question, attachments)
-    messages = [{"role": "system", "content": system}, *history, {"role": "user", "content": user_content}]
+    user_text, _, image_parts = _build_user_turn(question, attachments)
     successful = None
     attempted_sql = False
     used = []
     listed = described = False
     with Groq(api_key=config.GROQ_API_KEY, max_retries=0, timeout=30) as client:
+        if image_parts:
+            image_summary = _describe_images(client, question, image_parts)
+            user_text = f"{user_text}\n\n--- Extracted from attached image(s) ---\n{image_summary}"
+        messages = [{"role": "system", "content": system}, *history, {"role": "user", "content": user_text}]
         for _ in range(8):
-            reply = complete(client, messages, has_images=has_images)
+            reply = complete(client, messages)
             if not reply.tool_calls:
                 if write_request:
                     return refusal
