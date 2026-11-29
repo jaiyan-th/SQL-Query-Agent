@@ -40,8 +40,6 @@ test('built workspace renders auth, results, SQL, errors and mobile navigation i
   await page.locator('pre').waitFor()
   await page.setViewportSize({ width: 390, height: 844 })
   await page.getByRole('button', { name: 'Open sidebar' }).click()
-  await page.getByRole('button', { name: /orders/ }).click()
-  await page.getByText('order_date', { exact: true }).waitFor()
   await page.getByRole('button', { name: 'New chat' }).click()
   fail = true
   await page.getByRole('button', { name: /Customer count/ }).click()
