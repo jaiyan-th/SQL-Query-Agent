@@ -5,6 +5,7 @@ import AuthPage from './components/AuthPage'
 import HomePage from './components/HomePage'
 import ConnectDbModal from './components/ConnectDbModal'
 import HowItWorksModal from './components/HowItWorksModal'
+import ProfileModal from './components/ProfileModal'
 import Sidebar from './components/Sidebar'
 import Chat from './components/Chat'
 
@@ -55,6 +56,7 @@ export default function App() {
   const [dbInfo, setDbInfo] = useState(null)
   const [connectOpen, setConnectOpen] = useState(false)
   const [howOpen, setHowOpen] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
   const [state, setState] = useState('loading')
   const [busy, setBusy] = useState(false)
   const [draft, setDraft] = useState('')
@@ -197,6 +199,15 @@ export default function App() {
     }
   }
 
+  function clearHistory() {
+    setHistory([])
+    saveHistory(user?.id, [])
+    const id = crypto.randomUUID()
+    session.current = id
+    setActiveChatId(id)
+    setMessages([])
+  }
+
   if (checkingAuth) {
     return <div className="shell light auth-page"><p className="plain">Loading workspace…</p></div>
   }
@@ -221,7 +232,7 @@ export default function App() {
   }
 
   return <div className="shell light">
-    <Sidebar {...{ tables, state, reload, open, newChat, busy, user, dbInfo, history, activeChatId }} onSelectChat={selectChat} onDeleteChat={deleteChat} onOpenConnect={() => setConnectOpen(true)} onLogout={logout} close={() => setOpen(false)} />
+    <Sidebar {...{ tables, state, reload, open, newChat, busy, user, dbInfo, history, activeChatId }} onSelectChat={selectChat} onDeleteChat={deleteChat} onOpenConnect={() => setConnectOpen(true)} onOpenHow={() => setHowOpen(true)} onOpenProfile={() => setProfileOpen(true)} onLogout={logout} close={() => setOpen(false)} />
     <main><header><button className="mobile icon" aria-label="Open sidebar" onClick={() => setOpen(true)}><Menu/></button>
       <SquareTerminal size={17}/><strong>Query workspace</strong>
       <button type="button" className="help-btn" onClick={() => setHowOpen(true)} title="How to use and how it works">
@@ -233,6 +244,7 @@ export default function App() {
       <Chat {...{ messages, busy, send, draft, setDraft }}/></main>
     <ConnectDbModal open={connectOpen} onClose={() => setConnectOpen(false)} onConnected={handleDbConnected} currentDb={dbInfo} />
     <HowItWorksModal open={howOpen} onClose={() => setHowOpen(false)} />
+    <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} user={user} dbInfo={dbInfo} historyCount={history.length} onOpenConnect={() => setConnectOpen(true)} onClearHistory={clearHistory} onLogout={logout} />
     {error && <div role="alert" className="toast">{error}<button aria-label="Dismiss error" onClick={() => setError('')}><X size={16}/></button></div>}
   </div>
 }

@@ -1,11 +1,16 @@
 import React from 'react'
-import { Layers3, Plus, X, LogOut, PlugZap, MessageSquare, Trash2, History } from 'lucide-react'
+import { Layers3, Plus, X, LogOut, PlugZap, MessageSquare, Trash2, History, HelpCircle, ChevronRight } from 'lucide-react'
 
 export function Mark() {
   return <span className="brand-mark" aria-hidden="true"><Layers3 size={23} strokeWidth={2.4}/></span>
 }
 
-export default function Sidebar({ open, close, newChat, busy, user, onLogout, onOpenConnect, history = [], activeChatId, onSelectChat, onDeleteChat }) {
+function initials(name) {
+  const parts = (name || 'Analyst').trim().split(/\s+/)
+  return parts.slice(0, 2).map(p => p[0]?.toUpperCase() || '').join('') || 'A'
+}
+
+export default function Sidebar({ open, close, newChat, busy, user, onLogout, onOpenConnect, onOpenHow, onOpenProfile, history = [], activeChatId, onSelectChat, onDeleteChat }) {
   return <>
     {open && <button aria-label="Close sidebar" className="scrim" onClick={close}/>}
     <aside className={'rail ' + (open ? 'opened' : '')}>
@@ -13,6 +18,7 @@ export default function Sidebar({ open, close, newChat, busy, user, onLogout, on
       <div className="rail-actions">
         <button className="new-chat" disabled={busy} onClick={newChat}><Plus size={17}/> New chat</button>
         <button className="connect-db-btn" disabled={busy} onClick={onOpenConnect}><PlugZap size={16}/> Connect database</button>
+        <button className="connect-db-btn" type="button" onClick={() => { close(); onOpenHow() }}><HelpCircle size={16}/> How to use &amp; works</button>
       </div>
       <div className="schema-head"><span>HISTORY</span><History size={14}/></div>
       <div className="history-list">
@@ -30,10 +36,14 @@ export default function Sidebar({ open, close, newChat, busy, user, onLogout, on
         ))}
       </div>
       <div className="user-bar">
-        <div className="user-meta">
-          <strong>{user?.name || 'Analyst'}</strong>
-          <span>{user?.email || ''}</span>
-        </div>
+        <button type="button" className="profile-trigger" onClick={() => { close(); onOpenProfile() }} title="Open profile">
+          <span className="profile-mini-avatar">{initials(user?.name)}</span>
+          <span className="user-meta">
+            <strong>{user?.name || 'Analyst'}</strong>
+            <span>{user?.email || ''}</span>
+          </span>
+          <ChevronRight size={14} className="profile-chevron"/>
+        </button>
         <button className="sign-out" onClick={onLogout} aria-label="Sign out" title="Sign out">
           <LogOut size={16}/>
         </button>

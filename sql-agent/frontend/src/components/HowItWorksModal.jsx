@@ -22,22 +22,22 @@ export default function HowItWorksModal({ open, onClose }) {
               <div className="how-step-item">
                 <div className="how-step-num"><PlugZap size={15} /></div>
                 <div>
-                  <strong>1. Connect a Database (or Test with Default)</strong>
-                  <p>Click <em>Connect database</em> in the sidebar and paste your Neon, Supabase, PostgreSQL, or MySQL URL. Want to try it first? Use the default demo database anytime via <em>Use Default DB</em>.</p>
+                  <strong>1. Connect your database (or test with the default one)</strong>
+                  <p>Click <em>Connect database</em> in the sidebar and paste your Neon, Supabase, PostgreSQL, or MySQL link. Just want to try it out? Click <em>Use Default DB</em> to test with sample data.</p>
                 </div>
               </div>
               <div className="how-step-item">
                 <div className="how-step-num"><MessageSquareText size={15} /></div>
                 <div>
-                  <strong>2. Ask in Plain English or Attach Files &amp; Images</strong>
-                  <p>Type any question about your data, or attach CSV, JSON, SQL, TXT files or screenshots/charts using the paperclip and image buttons in the chat box.</p>
+                  <strong>2. Ask questions in plain English or upload files</strong>
+                  <p>Type any question (like &ldquo;How many customers do we have?&rdquo;), or attach CSV, JSON, SQL, TXT files and screenshots using the paperclip and image buttons.</p>
                 </div>
               </div>
               <div className="how-step-item">
                 <div className="how-step-num"><BarChart3 size={15} /></div>
                 <div>
-                  <strong>3. Inspect Results, Charts &amp; Source SQL</strong>
-                  <p>View the plain-English answer, toggle between interactive Table and Chart tabs, and expand <em>Show SQL</em> to verify the exact query that ran.</p>
+                  <strong>3. Read your answer, charts, and SQL</strong>
+                  <p>Get a clear answer in plain English, switch between Table and Chart views, and click <em>Show SQL</em> anytime to see the exact query that ran.</p>
                 </div>
               </div>
             </div>
@@ -48,10 +48,10 @@ export default function HowItWorksModal({ open, onClose }) {
             <div className="how-arch-box">
               <ShieldCheck size={16} />
               <ul>
-                <li><strong>Schema Discovery:</strong> Inspects available tables, views, and column types in read-only mode before generating a query.</li>
-                <li><strong>AST Safety Gate:</strong> Every generated SQL statement is parsed by <code>sqlglot</code> — only single <code>SELECT</code> / <code>WITH … SELECT</code> queries are permitted.</li>
-                <li><strong>Read-Only Transactions:</strong> Database connections are locked to <code>READ ONLY</code> transactions with query timeouts and a 100-row cap.</li>
-                <li><strong>Multimodal Context:</strong> Attached files and images are analyzed alongside your live database schema without modifying any records.</li>
+                <li><strong>Looks at your tables first:</strong> Checks your table and column names so it writes accurate queries.</li>
+                <li><strong>100% read-only safety:</strong> Only read queries are allowed — it can never edit, delete, or drop your data.</li>
+                <li><strong>Runs safely with limits:</strong> Every query runs in read-only mode with a timeout and a 100-row limit so your database stays fast.</li>
+                <li><strong>Understands files &amp; images:</strong> Any file or screenshot you attach is read alongside your database to help answer your question.</li>
               </ul>
             </div>
           </div>
