@@ -154,6 +154,30 @@ export default function App() {
   }, [])
 
   useEffect(() => {
+    if (!user || dbInfo?.connected === false) return
+    const IDLE_MS = 30 * 60 * 1000
+    let timerId
+    const resetIdleTimer = () => {
+      clearTimeout(timerId)
+      timerId = setTimeout(async () => {
+        try {
+          const disc = await disconnectDb()
+          setDbInfo(disc.db)
+          setTables([])
+          setError('Database automatically disconnected after 30 minutes of inactivity.')
+        } catch {}
+      }, IDLE_MS)
+    }
+    const events = ['mousedown', 'keydown', 'touchstart', 'scroll']
+    events.forEach(ev => window.addEventListener(ev, resetIdleTimer, { passive: true }))
+    resetIdleTimer()
+    return () => {
+      clearTimeout(timerId)
+      events.forEach(ev => window.removeEventListener(ev, resetIdleTimer))
+    }
+  }, [user, dbInfo?.connected, messages.length])
+
+  useEffect(() => {
     if (!getToken()) { setCheckingAuth(false); return }
     getMe()
       .then(async res => {

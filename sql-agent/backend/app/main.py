@@ -133,10 +133,15 @@ def connect_db(request: DbConnectRequest, user: dict = Depends(auth.require_user
 def upload_db(request: DbUploadRequest, user: dict = Depends(auth.require_user)):
     try:
         info = db.save_uploaded_sqlite(request.filename, request.data_base64)
-        return {"status": "connected", "db": info, "tables": tools.schema()}
+        full_info = {**info, "connected": True}
+        tables = tools.schema()
+        auth.save_database_history(user["id"], full_info["dialect"], full_info["label"], db_url=db.get_current_url(), is_default=False)
+        return {"status": "connected", "db": full_info, "tables": tables, "history": auth.list_database_history(user["id"])}
     except ValueError as exc:
         raise HTTPException(422, str(exc))
     except SQLAlchemyError as exc:
+        raise HTTPException(400, f"Could not open SQLite database: {str(exc).splitlines()[0][:200]}")
+    except Exception as exc:
         raise HTTPException(400, f"Could not open SQLite database: {str(exc).splitlines()[0][:200]}")
 
 
