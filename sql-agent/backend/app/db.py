@@ -40,7 +40,7 @@ def make_engine(address):
         url = url.set(drivername="postgresql+psycopg2")
     elif url.drivername == "mysql":
         url = url.set(drivername="mysql+pymysql")
-    return create_engine(url, pool_pre_ping=True, connect_args={"connect_timeout": TIMEOUT_SECONDS})
+    return create_engine(url, pool_pre_ping=True, connect_args={"connect_timeout": max(TIMEOUT_SECONDS, 15)})
 
 
 try:

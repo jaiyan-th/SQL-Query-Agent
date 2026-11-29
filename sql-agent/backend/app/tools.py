@@ -23,7 +23,7 @@ TOOLS = [
 ]
 
 
-SYSTEM_TABLES = {"users"}
+SYSTEM_TABLES = {"users", "saved_databases"}
 SYSTEM_SCHEMAS = {"information_schema", "pg_catalog", "pg_toast"}
 
 

@@ -39,6 +39,9 @@ export const connectDb = db_url => request('db/connect', { db_url })
 export const uploadDb = (filename, data_base64) => request('db/upload', { filename, data_base64 })
 export const resetDb = () => request('db/reset', {})
 export const disconnectDb = () => request('db/disconnect', {})
+export const getDbHistory = () => request('db/history')
+export const reconnectDbApi = id => request(`db/reconnect/${id}`, {})
+export const deleteDbHistoryApi = id => request(`db/history/${id}/delete`, {})
 export function disconnectDbKeepalive() {
   const token = getToken()
   if (!token) return

@@ -36,7 +36,7 @@ export default function Sidebar({ open, close, newChat, busy, user, dbInfo, dbHi
               >
                 <span className={'db-dot' + (isActive ? ' live' : '')} />
                 <span className="db-hist-text">
-                  <strong>{item.isDefault ? 'Default DB' : item.label}</strong>
+                  <strong>{item.is_default ? 'Default DB' : item.label}</strong>
                   <small>{item.dialect}{isActive ? ' · connected' : ' · click to reconnect'}</small>
                 </span>
                 {!isActive && <RotateCw size={12} className="db-reconn-icon" />}

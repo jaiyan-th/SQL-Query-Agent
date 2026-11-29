@@ -114,18 +114,22 @@ def get_db_info(_user: dict = Depends(auth.require_user)):
 
 
 @app.post("/api/db/connect")
-def connect_db(request: DbConnectRequest, _user: dict = Depends(auth.require_user)):
+def connect_db(request: DbConnectRequest, user: dict = Depends(auth.require_user)):
     try:
         info = db.switch_engine(request.db_url)
-        return {"status": "connected", "db": info, "tables": tools.schema()}
+        tables = tools.schema()
+        auth.save_database_history(user["id"], info["dialect"], info["label"], db_url=request.db_url.strip(), is_default=False)
+        return {"status": "connected", "db": info, "tables": tables, "history": auth.list_database_history(user["id"])}
     except ValueError as exc:
         raise HTTPException(422, str(exc))
     except SQLAlchemyError as exc:
         raise HTTPException(400, f"Could not connect to database: {str(exc).splitlines()[0][:200]}")
+    except Exception as exc:
+        raise HTTPException(400, f"Could not connect to database: {str(exc).splitlines()[0][:200]}")
 
 
 @app.post("/api/db/upload")
-def upload_db(request: DbUploadRequest, _user: dict = Depends(auth.require_user)):
+def upload_db(request: DbUploadRequest, user: dict = Depends(auth.require_user)):
     try:
         info = db.save_uploaded_sqlite(request.filename, request.data_base64)
         return {"status": "connected", "db": info, "tables": tools.schema()}
@@ -136,18 +140,50 @@ def upload_db(request: DbUploadRequest, _user: dict = Depends(auth.require_user)
 
 
 @app.post("/api/db/reset")
-def reset_db(_user: dict = Depends(auth.require_user)):
+def reset_db(user: dict = Depends(auth.require_user)):
     try:
         info = db.switch_engine(config.DB_URL)
-        return {"status": "connected", "db": {**info, "connected": True}, "tables": tools.schema()}
+        full_info = {**info, "connected": True}
+        tables = tools.schema()
+        auth.save_database_history(user["id"], full_info["dialect"], full_info["label"], db_url="", is_default=True)
+        return {"status": "connected", "db": full_info, "tables": tables, "history": auth.list_database_history(user["id"])}
     except Exception as exc:
-        raise HTTPException(500, f"Could not restore default database: {exc}")
+        raise HTTPException(500, f"Could not restore default database: {str(exc).splitlines()[0][:200]}")
 
 
 @app.post("/api/db/disconnect")
 def disconnect_db(_user: dict = Depends(auth.require_user)):
     info = db.disconnect_engine()
     return {"status": "disconnected", "db": info, "tables": []}
+
+
+@app.get("/api/db/history")
+def get_db_history(user: dict = Depends(auth.require_user)):
+    return {"history": auth.list_database_history(user["id"])}
+
+
+@app.post("/api/db/reconnect/{item_id}")
+def reconnect_saved_db(item_id: int, user: dict = Depends(auth.require_user)):
+    saved = auth.get_saved_database(user["id"], item_id)
+    if not saved:
+        raise HTTPException(404, "Saved database not found.")
+    try:
+        target_url = config.DB_URL if saved["is_default"] else saved["db_url"]
+        info = db.switch_engine(target_url)
+        full_info = {**info, "connected": True}
+        tables = tools.schema()
+        auth.save_database_history(user["id"], full_info["dialect"], full_info["label"], db_url=saved["db_url"], is_default=bool(saved["is_default"]))
+        return {"status": "connected", "db": full_info, "tables": tables, "history": auth.list_database_history(user["id"])}
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    except Exception as exc:
+        raise HTTPException(400, f"Could not reconnect database: {str(exc).splitlines()[0][:200]}")
+
+
+@app.post("/api/db/history/{item_id}/delete")
+def delete_db_history_item(item_id: int, user: dict = Depends(auth.require_user)):
+    auth.delete_database_history(user["id"], item_id)
+    return {"history": auth.list_database_history(user["id"])}
 
 
 @app.post("/api/chat")

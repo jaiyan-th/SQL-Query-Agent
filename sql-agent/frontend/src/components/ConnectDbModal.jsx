@@ -37,7 +37,7 @@ export default function ConnectDbModal({ open, onClose, onConnected, currentDb }
     try {
       const url = dbUrl.trim()
       const res = await connectDb(url)
-      onConnected({ ...res, _meta: { dbUrl: url, isDefault: false } })
+      onConnected(res)
       onClose()
     } catch (err) {
       setError(err.message)
@@ -51,7 +51,7 @@ export default function ConnectDbModal({ open, onClose, onConnected, currentDb }
     setBusy(true); setError('')
     try {
       const res = await resetDb()
-      onConnected({ ...res, _meta: { isDefault: true } })
+      onConnected(res)
       onClose()
     } catch (err) {
       setError(err.message)

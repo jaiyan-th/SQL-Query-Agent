@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Menu, SquareTerminal, LockKeyhole, X, HelpCircle } from 'lucide-react'
-import { ask, connectDb, disconnectDb, disconnectDbKeepalive, getMe, getSchema, getToken, reset, resetDb, setToken } from './api'
+import { ask, deleteDbHistoryApi, disconnectDb, disconnectDbKeepalive, getDbHistory, getMe, getSchema, getToken, reconnectDbApi, reset, setToken } from './api'
 import AuthPage from './components/AuthPage'
 import HomePage from './components/HomePage'
 import ConnectDbModal from './components/ConnectDbModal'
@@ -10,26 +10,7 @@ import Sidebar from './components/Sidebar'
 import Chat from './components/Chat'
 
 const HISTORY_KEY_PREFIX = 'sql-agent-history:'
-const DB_HISTORY_KEY_PREFIX = 'sql-agent-db-history:'
 const MAX_HISTORY = 30
-const MAX_DB_HISTORY = 8
-
-function loadDbHistory(userId) {
-  if (!userId) return []
-  try {
-    const parsed = JSON.parse(localStorage.getItem(DB_HISTORY_KEY_PREFIX + userId) || '[]')
-    return Array.isArray(parsed) ? parsed : []
-  } catch {
-    return []
-  }
-}
-
-function saveDbHistory(userId, items) {
-  if (!userId) return
-  try {
-    localStorage.setItem(DB_HISTORY_KEY_PREFIX + userId, JSON.stringify(items.slice(0, MAX_DB_HISTORY)))
-  } catch {}
-}
 
 function loadHistory(userId) {
   if (!userId) return []
@@ -125,30 +106,10 @@ export default function App() {
     }
   }
 
-  function recordDbConnection(userId, db, meta) {
-    if (!userId || !db?.connected || !db?.label || !meta) return
-    setDbHistory(prev => {
-      const id = `${db.dialect}:${db.label}`
-      const entry = {
-        id,
-        dialect: db.dialect,
-        label: db.label,
-        dbUrl: meta.dbUrl || '',
-        isDefault: !!meta.isDefault,
-        connectedAt: Date.now(),
-      }
-      const next = [entry, ...prev.filter(item => item.id !== id)].slice(0, MAX_DB_HISTORY)
-      saveDbHistory(userId, next)
-      return next
-    })
-  }
-
   function handleDbConnected(res) {
     setTables(res.tables || [])
-    if (res.db) {
-      setDbInfo(res.db)
-      if (res._meta) recordDbConnection(user?.id, res.db, res._meta)
-    }
+    if (res.db) setDbInfo(res.db)
+    if (Array.isArray(res.history)) setDbHistory(res.history)
     setState('ready')
     setMessages([])
     setDraft('')
@@ -163,8 +124,8 @@ export default function App() {
     if (pending.current || busy) return
     setBusy(true); setError('')
     try {
-      const res = item.isDefault ? await resetDb() : await connectDb(item.dbUrl)
-      handleDbConnected({ ...res, _meta: { dbUrl: item.dbUrl, isDefault: item.isDefault } })
+      const res = await reconnectDbApi(item.id)
+      handleDbConnected(res)
     } catch (e) {
       if (e.status === 401) { logout(); return }
       setError(e.message)
@@ -174,12 +135,14 @@ export default function App() {
     }
   }
 
-  function deleteDbHistory(itemId) {
-    setDbHistory(prev => {
-      const next = prev.filter(item => item.id !== itemId)
-      saveDbHistory(user?.id, next)
-      return next
-    })
+  async function deleteDbHistory(itemId) {
+    try {
+      const res = await deleteDbHistoryApi(itemId)
+      if (Array.isArray(res.history)) setDbHistory(res.history)
+    } catch (e) {
+      if (e.status === 401) { logout(); return }
+      setDbHistory(prev => prev.filter(item => item.id !== itemId))
+    }
   }
 
   useEffect(() => {
@@ -196,7 +159,7 @@ export default function App() {
       .then(async res => {
         setUser(res.user)
         setHistory(loadHistory(res.user?.id))
-        setDbHistory(loadDbHistory(res.user?.id))
+        getDbHistory().then(h => setDbHistory(h.history || [])).catch(() => {})
         try {
           const disc = await disconnectDb()
           setDbInfo(disc.db)
@@ -214,8 +177,8 @@ export default function App() {
     setToken(result.token)
     setUser(result.user)
     setHistory(loadHistory(result.user?.id))
-    setDbHistory(loadDbHistory(result.user?.id))
     setError('')
+    getDbHistory().then(h => setDbHistory(h.history || [])).catch(() => {})
     try {
       const disc = await disconnectDb()
       setDbInfo(disc.db)

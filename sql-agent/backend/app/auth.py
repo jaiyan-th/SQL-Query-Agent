@@ -17,9 +17,14 @@ from sqlalchemy import (
     MetaData,
     String,
     Table,
+    Text,
+    and_,
     create_engine,
+    delete,
+    desc,
     insert,
     select,
+    update,
 )
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
@@ -47,6 +52,18 @@ users_table = Table(
     Column("created_at", BigInteger, nullable=False),
 )
 
+saved_databases_table = Table(
+    "saved_databases",
+    _metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("user_id", Integer, nullable=False, index=True),
+    Column("dialect", String(32), nullable=False),
+    Column("label", String(255), nullable=False),
+    Column("db_url", Text, nullable=False, default=""),
+    Column("is_default", Integer, nullable=False, default=0),
+    Column("last_connected_at", BigInteger, nullable=False),
+)
+
 
 def _get_auth_engine():
     global _auth_engine
@@ -70,7 +87,7 @@ def _get_auth_engine():
         engine = create_engine(url, pool_pre_ping=True)
 
     with engine.begin() as conn:
-        users_table.create(conn, checkfirst=True)
+        _metadata.create_all(conn, checkfirst=True)
     return engine
 
 
@@ -169,3 +186,97 @@ def require_user(authorization: str | None = Header(default=None)) -> dict:
         raise HTTPException(401, "Sign in to access the SQL workspace.")
     token = authorization.split(" ", 1)[1].strip()
     return verify_token(token)
+
+
+def save_database_history(user_id: int, dialect: str, label: str, db_url: str = "", is_default: bool = False) -> None:
+    engine = _get_auth_engine()
+    now = int(time.time())
+    default_flag = 1 if is_default else 0
+    with engine.begin() as conn:
+        existing = conn.execute(
+            select(saved_databases_table.c.id).where(
+                and_(
+                    saved_databases_table.c.user_id == user_id,
+                    saved_databases_table.c.dialect == dialect,
+                    saved_databases_table.c.label == label,
+                    saved_databases_table.c.is_default == default_flag,
+                )
+            )
+        ).first()
+        if existing:
+            conn.execute(
+                update(saved_databases_table)
+                .where(saved_databases_table.c.id == existing[0])
+                .values(db_url=db_url or "", last_connected_at=now)
+            )
+        else:
+            conn.execute(
+                insert(saved_databases_table).values(
+                    user_id=user_id,
+                    dialect=dialect,
+                    label=label,
+                    db_url=db_url or "",
+                    is_default=default_flag,
+                    last_connected_at=now,
+                )
+            )
+
+
+def list_database_history(user_id: int, limit: int = 10) -> list[dict]:
+    engine = _get_auth_engine()
+    with engine.connect() as conn:
+        rows = conn.execute(
+            select(
+                saved_databases_table.c.id,
+                saved_databases_table.c.dialect,
+                saved_databases_table.c.label,
+                saved_databases_table.c.is_default,
+                saved_databases_table.c.last_connected_at,
+            )
+            .where(saved_databases_table.c.user_id == user_id)
+            .order_by(desc(saved_databases_table.c.last_connected_at))
+            .limit(limit)
+        ).mappings().all()
+    return [
+        {
+            "id": r["id"],
+            "dialect": r["dialect"],
+            "label": r["label"],
+            "is_default": bool(r["is_default"]),
+            "last_connected_at": r["last_connected_at"],
+        }
+        for r in rows
+    ]
+
+
+def get_saved_database(user_id: int, item_id: int) -> dict | None:
+    engine = _get_auth_engine()
+    with engine.connect() as conn:
+        row = conn.execute(
+            select(
+                saved_databases_table.c.id,
+                saved_databases_table.c.dialect,
+                saved_databases_table.c.label,
+                saved_databases_table.c.db_url,
+                saved_databases_table.c.is_default,
+            ).where(
+                and_(
+                    saved_databases_table.c.id == item_id,
+                    saved_databases_table.c.user_id == user_id,
+                )
+            )
+        ).mappings().first()
+    return dict(row) if row else None
+
+
+def delete_database_history(user_id: int, item_id: int) -> None:
+    engine = _get_auth_engine()
+    with engine.begin() as conn:
+        conn.execute(
+            delete(saved_databases_table).where(
+                and_(
+                    saved_databases_table.c.id == item_id,
+                    saved_databases_table.c.user_id == user_id,
+                )
+            )
+        )
