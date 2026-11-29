@@ -1,5 +1,5 @@
 import React from 'react'
-import { Layers3, Plus, X, LogOut, PlugZap, MessageSquare, Trash2, History, HelpCircle, ChevronRight } from 'lucide-react'
+import { Layers3, Plus, X, LogOut, PlugZap, MessageSquare, Trash2, History, HelpCircle, ChevronRight, Database, RotateCw } from 'lucide-react'
 
 export function Mark() {
   return <span className="brand-mark" aria-hidden="true"><Layers3 size={23} strokeWidth={2.4}/></span>
@@ -10,7 +10,7 @@ function initials(name) {
   return parts.slice(0, 2).map(p => p[0]?.toUpperCase() || '').join('') || 'A'
 }
 
-export default function Sidebar({ open, close, newChat, busy, user, onLogout, onOpenConnect, onOpenHow, onOpenProfile, history = [], activeChatId, onSelectChat, onDeleteChat }) {
+export default function Sidebar({ open, close, newChat, busy, user, dbInfo, dbHistory = [], onReconnectDb, onDeleteDbHistory, onLogout, onOpenConnect, onOpenHow, onOpenProfile, history = [], activeChatId, onSelectChat, onDeleteChat }) {
   return <>
     {open && <button aria-label="Close sidebar" className="scrim" onClick={close}/>}
     <aside className={'rail ' + (open ? 'opened' : '')}>
@@ -19,6 +19,41 @@ export default function Sidebar({ open, close, newChat, busy, user, onLogout, on
         <button className="new-chat" disabled={busy} onClick={newChat}><Plus size={17}/> New chat</button>
         <button className="connect-db-btn" disabled={busy} onClick={onOpenConnect}><PlugZap size={16}/> Connect database</button>
         <button className="connect-db-btn" type="button" onClick={() => { close(); onOpenHow() }}><HelpCircle size={16}/> How to use &amp; works</button>
+      </div>
+      <div className="schema-head"><span>PREVIOUS DATABASES</span><Database size={14}/></div>
+      <div className="db-history-list">
+        {!dbHistory.length && <p className="history-empty">No previous databases.</p>}
+        {dbHistory.map(item => {
+          const isActive = dbInfo?.connected !== false && dbInfo?.label === item.label && dbInfo?.dialect === item.dialect
+          return (
+            <div key={item.id} className={'history-row' + (isActive ? ' active' : '')}>
+              <button
+                type="button"
+                className="history-select"
+                disabled={busy}
+                onClick={() => onReconnectDb(item)}
+                title={isActive ? `Connected: ${item.label}` : `Reconnect ${item.dialect} · ${item.label}`}
+              >
+                <span className={'db-dot' + (isActive ? ' live' : '')} />
+                <span className="db-hist-text">
+                  <strong>{item.isDefault ? 'Default DB' : item.label}</strong>
+                  <small>{item.dialect}{isActive ? ' · connected' : ' · click to reconnect'}</small>
+                </span>
+                {!isActive && <RotateCw size={12} className="db-reconn-icon" />}
+              </button>
+              <button
+                type="button"
+                className="history-del"
+                disabled={busy}
+                aria-label={`Remove ${item.label}`}
+                title="Remove from list"
+                onClick={() => onDeleteDbHistory(item.id)}
+              >
+                <Trash2 size={13}/>
+              </button>
+            </div>
+          )
+        })}
       </div>
       <div className="schema-head"><span>HISTORY</span><History size={14}/></div>
       <div className="history-list">

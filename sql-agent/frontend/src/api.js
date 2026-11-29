@@ -39,5 +39,17 @@ export const connectDb = db_url => request('db/connect', { db_url })
 export const uploadDb = (filename, data_base64) => request('db/upload', { filename, data_base64 })
 export const resetDb = () => request('db/reset', {})
 export const disconnectDb = () => request('db/disconnect', {})
+export function disconnectDbKeepalive() {
+  const token = getToken()
+  if (!token) return
+  try {
+    fetch('/api/db/disconnect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: '{}',
+      keepalive: true,
+    }).catch(() => {})
+  } catch {}
+}
 export const ask = (session_id, message, attachments = []) => request('chat', { session_id, message, attachments })
 export const reset = session_id => request('reset', { session_id })
