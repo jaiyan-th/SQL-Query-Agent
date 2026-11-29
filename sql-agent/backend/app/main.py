@@ -87,11 +87,12 @@ def health():
 
 @app.get("/api/ready")
 def ready():
-    try:
-        with db.read_connection() as conn:
-            conn.exec_driver_sql("SELECT 1").scalar_one()
-    except (SQLAlchemyError, ValueError):
-        raise HTTPException(503, "Database unavailable.")
+    if db.current_db_info().get("connected"):
+        try:
+            with db.read_connection() as conn:
+                conn.exec_driver_sql("SELECT 1").scalar_one()
+        except (SQLAlchemyError, ValueError):
+            raise HTTPException(503, "Database unavailable.")
     if not config.GROQ_API_KEY:
         raise HTTPException(503, "Model provider is not configured.")
     return {"status": "ready"}

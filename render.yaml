@@ -9,7 +9,7 @@ services:
       mountPath: /app/storage
       sizeGB: 10
     dockerfilePath: ./Dockerfile
-    healthCheckPath: /api/ready
+    healthCheckPath: /api/health
     envVars:
       - key: APP_ENV
         value: production

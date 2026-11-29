@@ -24,7 +24,11 @@ async function request(path, data, method) {
   }
   const body = await response.json().catch(() => null)
   if (!response.ok || !body) {
-    const err = new Error(typeof body?.detail === 'string' ? body.detail : 'The backend could not complete the request. Please retry.')
+    const err = new Error(
+      typeof body?.detail === 'string'
+        ? body.detail
+        : `Server returned ${response.status}. Please retry in a few seconds.`
+    )
     err.status = response.status
     throw err
   }
