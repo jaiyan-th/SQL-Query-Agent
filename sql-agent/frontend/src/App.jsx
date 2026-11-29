@@ -24,7 +24,15 @@ function loadHistory(userId) {
 function saveHistory(userId, items) {
   if (!userId) return
   try {
-    localStorage.setItem(HISTORY_KEY_PREFIX + userId, JSON.stringify(items.slice(0, MAX_HISTORY)))
+    const compact = items.slice(0, MAX_HISTORY).map(item => ({
+      ...item,
+      messages: (item.messages || []).map(m =>
+        m.attachments?.length
+          ? { ...m, attachments: m.attachments.map(({ name, kind, mime_type }) => ({ name, kind, mime_type })) }
+          : m
+      ),
+    }))
+    localStorage.setItem(HISTORY_KEY_PREFIX + userId, JSON.stringify(compact))
   } catch {}
 }
 
@@ -119,14 +127,20 @@ export default function App() {
     reload()
   }
 
-  async function send(text) {
+  async function send(text, attachments = []) {
     if (pending.current) return false
     pending.current = true
     const chatId = session.current
-    const withUser = [...messages, { user: text }]
+    const displayAttachments = attachments.map(({ name, kind, mime_type, data_url }) => ({
+      name,
+      kind,
+      mime_type,
+      ...(kind === 'image' ? { data_url } : {}),
+    }))
+    const withUser = [...messages, { user: text, ...(displayAttachments.length ? { attachments: displayAttachments } : {}) }]
     setBusy(true); setError(''); setMessages(withUser)
     try {
-      const reply = await ask(chatId, text)
+      const reply = await ask(chatId, text, attachments)
       const complete = [...withUser, reply]
       setMessages(complete)
       upsertHistory(user?.id, chatId, complete)
@@ -198,7 +212,7 @@ export default function App() {
       )
     }
     return (
-      <div className="shell light">
+      <div className="shell light home-shell">
         <HomePage onOpenAuth={mode => setAuthView(mode)} />
       </div>
     )

@@ -43,8 +43,17 @@ class Session(BaseModel):
     session_id: str = Field(min_length=1, max_length=128)
 
 
+class Attachment(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    mime_type: str = Field(default="application/octet-stream", max_length=120)
+    kind: str = Field(pattern="^(image|file)$")
+    data_url: str | None = None
+    text_content: str | None = None
+
+
 class Question(Session):
-    message: str = Field(min_length=1, max_length=4000)
+    message: str = Field(default="", max_length=4000)
+    attachments: list[Attachment] = Field(default_factory=list, max_length=5)
 
 
 class DbConnectRequest(BaseModel):
@@ -144,12 +153,13 @@ def disconnect_db(_user: dict = Depends(auth.require_user)):
 @app.post("/api/chat")
 def chat(request: Question, _user: dict = Depends(auth.require_user)):
     message = request.message.strip()
-    if not message:
-        raise HTTPException(422, "Enter a question.")
+    attachments = [a.model_dump() for a in request.attachments]
+    if not message and not attachments:
+        raise HTTPException(422, "Enter a question or attach a file/image.")
     if not chat_slots.acquire(blocking=False):
         raise HTTPException(429, "The workspace is busy. Try again shortly.", headers={"Retry-After": "3"})
     try:
-        return agent.chat(request.session_id, message)
+        return agent.chat(request.session_id, message, attachments)
     except agent.AgentError as exc:
         raise HTTPException(exc.code, str(exc))
     except ValueError as exc:

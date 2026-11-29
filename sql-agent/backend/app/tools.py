@@ -2,8 +2,8 @@ import math
 from datetime import date, time
 from decimal import Decimal
 
-from sqlalchemy import MetaData, Table, inspect, select
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy import inspect
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from . import db
 from .config import ROW_CAP
@@ -24,17 +24,112 @@ TOOLS = [
 
 
 SYSTEM_TABLES = {"users"}
+SYSTEM_SCHEMAS = {"information_schema", "pg_catalog", "pg_toast"}
 
 
-def _allowed_tables(inspector):
-    return [name for name in sorted(inspector.get_table_names()) if name.lower() not in SYSTEM_TABLES]
+def _is_system_schema(schema_name, default_schema):
+    if not schema_name or schema_name == default_schema:
+        return False
+    low = schema_name.lower()
+    return low in SYSTEM_SCHEMAS or low.startswith("pg_temp_") or low.startswith("pg_toast_temp_")
+
+
+def _parse_table_ref(target):
+    if "." in target:
+        sch, tbl = target.split(".", 1)
+        return sch, tbl
+    return None, target
+
+
+def _quote_table_ref(conn, target):
+    prep = conn.dialect.identifier_preparer
+    sch, tbl = _parse_table_ref(target)
+    if sch:
+        return f"{prep.quote_identifier(sch)}.{prep.quote_identifier(tbl)}"
+    return prep.quote_identifier(tbl)
+
+
+def _allowed_tables(inspector, dialect_name=None):
+    default_schema = getattr(inspector, "default_schema_name", None)
+    names = []
+    seen = set()
+
+    def add_items(items, schema_name=None):
+        for item in items:
+            if item.lower() in SYSTEM_TABLES and (schema_name is None or schema_name == default_schema):
+                continue
+            full = f"{schema_name}.{item}" if schema_name and schema_name != default_schema else item
+            if full not in seen:
+                seen.add(full)
+                names.append(full)
+
+    try:
+        add_items(inspector.get_table_names())
+    except Exception:
+        pass
+    try:
+        add_items(inspector.get_view_names())
+    except Exception:
+        pass
+
+    if dialect_name == "postgresql":
+        try:
+            schemas = inspector.get_schema_names()
+        except Exception:
+            schemas = []
+        for sch in schemas:
+            if sch == default_schema or _is_system_schema(sch, default_schema):
+                continue
+            try:
+                add_items(inspector.get_table_names(schema=sch), sch)
+            except Exception:
+                pass
+            try:
+                add_items(inspector.get_view_names(schema=sch), sch)
+            except Exception:
+                pass
+
+    return sorted(names)
+
+
+def _resolve_target(target, allowed):
+    cleaned = target.strip().strip('"').strip("`").strip("[]")
+    if cleaned in allowed:
+        return cleaned
+    low = cleaned.lower()
+    for name in allowed:
+        if name.lower() == low:
+            return name
+    return None
 
 
 def schema():
     with db.read_connection() as conn:
         inspector = inspect(conn)
-        return [{"name": name, "columns": [{"name": c["name"], "type": str(c["type"])}
-                for c in inspector.get_columns(name)]} for name in _allowed_tables(inspector)]
+        result = []
+        for name in _allowed_tables(inspector, conn.dialect.name):
+            sch, tbl = _parse_table_ref(name)
+            cols = []
+            try:
+                raw_cols = inspector.get_columns(tbl, schema=sch) if sch else inspector.get_columns(tbl)
+                cols = [{"name": c["name"], "type": str(c["type"])} for c in raw_cols]
+            except Exception:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                try:
+                    quoted = _quote_table_ref(conn, name)
+                    with conn.exec_driver_sql(f"SELECT * FROM {quoted} LIMIT 0") as res:
+                        cols = [{"name": k, "type": "unknown"} for k in res.keys()]
+                except Exception:
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
+                    cols = []
+            result.append({"name": name, "columns": cols})
+        return result
 
 
 def json_value(v):
@@ -45,7 +140,9 @@ def json_value(v):
         return n if math.isfinite(n) else None
     if isinstance(v, (date, time)):
         return v.isoformat()
-    return "[binary]" if isinstance(v, bytes) else str(v)
+    if isinstance(v, (bytes, bytearray, memoryview)):
+        return "[binary]"
+    return str(v)
 
 
 def rows(result, cap):
@@ -57,19 +154,40 @@ def rows(result, cap):
 def dispatch(name, args):
     with db.read_connection() as conn:
         inspector = inspect(conn)
-        allowed = _allowed_tables(inspector)
+        allowed = _allowed_tables(inspector, conn.dialect.name)
         if name == "list_tables" and not args:
             return {"tables": allowed}
         if name == "describe_table" and set(args) == {"table_name"}:
-            target = args["table_name"]
-            if target not in allowed:
+            target = _resolve_target(str(args["table_name"]), allowed)
+            if not target:
                 raise ValueError("Unknown table. Check list_tables.")
-            table = Table(target, MetaData(), autoload_with=conn, resolve_fks=False)
-            return {"name": target, "columns": [{"name": c.name, "type": str(c.type)} for c in table.columns],
-                    "primary_key": inspector.get_pk_constraint(target).get("constrained_columns", []),
-                    "foreign_keys": [{"columns": k["constrained_columns"], "table": k["referred_table"],
-                                      "target_columns": k["referred_columns"]} for k in inspector.get_foreign_keys(target)],
-                    "sample": rows(conn.execute(select(table).limit(3)), 3)}
+            sch, tbl = _parse_table_ref(target)
+            quoted = _quote_table_ref(conn, target)
+            columns = []
+            try:
+                raw_cols = inspector.get_columns(tbl, schema=sch) if sch else inspector.get_columns(tbl)
+                columns = [{"name": c["name"], "type": str(c["type"])} for c in raw_cols]
+            except Exception:
+                pass
+            try:
+                pk = (inspector.get_pk_constraint(tbl, schema=sch) if sch else inspector.get_pk_constraint(tbl)).get("constrained_columns", []) or []
+            except Exception:
+                pk = []
+            try:
+                raw_fks = inspector.get_foreign_keys(tbl, schema=sch) if sch else inspector.get_foreign_keys(tbl)
+                fks = [{"columns": k["constrained_columns"], "table": k["referred_table"],
+                        "target_columns": k["referred_columns"]} for k in raw_fks]
+            except Exception:
+                fks = []
+            sample = {"columns": [], "rows": [], "truncated": False}
+            try:
+                with conn.exec_driver_sql(f"SELECT * FROM {quoted} LIMIT 3") as res:
+                    sample = rows(res, 3)
+                    if not columns and sample["columns"]:
+                        columns = [{"name": k, "type": "unknown"} for k in sample["columns"]]
+            except (DBAPIError, SQLAlchemyError, Exception):
+                sample = {"columns": [], "rows": [], "truncated": False, "note": "Sample rows unavailable for this table."}
+            return {"name": target, "columns": columns, "primary_key": pk, "foreign_keys": fks, "sample": sample}
         if name == "run_sql" and set(args) == {"query"}:
             sql = validate(args["query"], conn.dialect.name)
             # Bind no parameters. Avoid interpolation of literal percent signs by DBAPI drivers.
