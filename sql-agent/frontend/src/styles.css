@@ -291,7 +291,7 @@ header button.read-only:hover {border-color:var(--accent);color:var(--fg)}
 .copy-sql-btn {position:absolute;top:6px;right:6px;display:inline-flex;align-items:center;gap:4px;padding:3px 7px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--fg);font-size:11px}
 .copy-sql-btn:hover {border-color:var(--accent);color:var(--accent)}
 
-.history-list {max-height:190px;overflow:auto;margin-bottom:18px;display:flex;flex-direction:column;gap:2px}
+.history-list {flex:1;min-height:0;overflow:auto;margin-bottom:12px;display:flex;flex-direction:column;gap:2px}
 .history-empty {font-size:12px;color:var(--muted);padding:6px 8px;margin:0}
 .history-row {display:flex;align-items:center;gap:4px;border-radius:7px;padding:2px 4px}
 .history-row:hover {background:var(--panel)}
