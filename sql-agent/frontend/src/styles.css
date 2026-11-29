@@ -38,7 +38,9 @@ button:focus-visible, summary:focus-visible, input:focus-visible, textarea:focus
 .theme {border-top:1px solid var(--border);padding:17px 7px 4px;font-size:13px}
 main {display:flex;flex:1;min-width:0;flex-direction:column}
 header {border-bottom:1px solid var(--border);min-height:65px;padding:0 30px;gap:10px;font-size:14px;background:rgba(247,249,245,.82);backdrop-filter:blur(10px)}
-.read-only {gap:6px;margin-left:auto;border:1px solid var(--border);border-radius:20px;padding:4px 10px;color:var(--muted);font:11px/1.5 monospace}
+.read-only {gap:6px;border:1px solid var(--border);border-radius:20px;padding:4px 10px;color:var(--muted);font:11px/1.5 monospace}
+.help-btn {display:inline-flex;align-items:center;gap:6px;margin-left:auto;border:1px solid var(--border);border-radius:20px;padding:4px 11px;color:var(--fg);background:var(--panel);font-size:12px;font-weight:550;transition:border-color .15s, color .15s}
+.help-btn:hover {border-color:var(--accent);color:var(--accent)}
 .chat-area {flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;background:transparent}
 .welcome,.conversation,.composer-wrap {width:min(100%,860px);margin:0 auto;padding-inline:38px}
 .welcome {margin-block:auto;padding-block:48px 35px}
@@ -370,6 +372,28 @@ header button.read-only:hover {border-color:var(--accent);color:var(--fg)}
 .quad-card p {margin:0;font-size:14.5px;line-height:1.6;color:var(--muted)}
 
 .home-wide-footer {width:100%;padding:32px 72px;border-top:1px solid var(--border);background:var(--rail)}
+
+.home-how-section {width:100%;padding:80px 72px 96px;background:var(--bg);border-top:1px solid var(--border)}
+.how-grid-two {display:grid;grid-template-columns:repeat(2, 1fr);gap:28px}
+.how-panel {background:var(--panel);border:1px solid var(--border);border-radius:18px;padding:32px 28px;box-shadow:0 4px 20px rgba(26,40,34,.03)}
+.how-panel h3 {margin:0 0 20px;font-size:20px;font-weight:700;color:var(--fg)}
+.how-list {display:flex;flex-direction:column;gap:18px}
+.how-row {display:flex;gap:14px;align-items:flex-start}
+.how-badge {flex:none;width:28px;height:28px;border-radius:8px;background:var(--tint);color:var(--accent);font-weight:700;font-size:13px;display:grid;place-items:center}
+.how-row strong {display:block;font-size:15px;font-weight:650;color:var(--fg);margin-bottom:4px}
+.how-row p {margin:0;font-size:14px;line-height:1.55;color:var(--muted)}
+
+.how-modal-card {max-width:680px}
+.how-modal-body {display:flex;flex-direction:column;gap:20px}
+.how-block h3 {margin:0 0 12px;font-size:15px;font-weight:700;color:var(--fg)}
+.how-steps-list {display:flex;flex-direction:column;gap:12px}
+.how-step-item {display:flex;gap:12px;align-items:flex-start;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg)}
+.how-step-num {flex:none;width:30px;height:30px;border-radius:8px;background:var(--tint);color:var(--accent);display:grid;place-items:center}
+.how-step-item strong {display:block;font-size:13.5px;color:var(--fg);margin-bottom:3px}
+.how-step-item p {margin:0;font-size:13px;line-height:1.5;color:var(--muted)}
+.how-arch-box {display:flex;gap:12px;align-items:flex-start;padding:14px;border:1px solid var(--border);border-radius:10px;background:var(--tint);color:var(--fg)}
+.how-arch-box svg {flex:none;color:var(--accent);margin-top:2px}
+.how-arch-box ul {margin:0;padding-left:16px;display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:1.5}
 .footer-content-full {display:flex;align-items:center;justify-content:space-between;font-size:14px;color:var(--muted)}
 .footer-left {display:flex;align-items:center;gap:10px}
 .footer-left strong {color:var(--fg);font-weight:650}
@@ -378,7 +402,8 @@ header button.read-only:hover {border-color:var(--accent);color:var(--fg)}
   .home-full-nav {padding:16px 24px}
   .home-full-hero {padding:40px 24px}
   .hero-grid-full {grid-template-columns:1fr;gap:40px}
-  .home-wide-section {padding:48px 24px}
+  .home-wide-section,.home-how-section {padding:48px 24px}
+  .how-grid-two {grid-template-columns:1fr}
   .features-quad-grid {grid-template-columns:repeat(2, 1fr)}
   .home-wide-footer {padding:20px 24px}
 }

@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Menu, SquareTerminal, LockKeyhole, X } from 'lucide-react'
+import { Menu, SquareTerminal, LockKeyhole, X, HelpCircle } from 'lucide-react'
 import { ask, getMe, getSchema, getToken, reset, setToken } from './api'
 import AuthPage from './components/AuthPage'
 import HomePage from './components/HomePage'
 import ConnectDbModal from './components/ConnectDbModal'
+import HowItWorksModal from './components/HowItWorksModal'
 import Sidebar from './components/Sidebar'
 import Chat from './components/Chat'
 
@@ -53,6 +54,7 @@ export default function App() {
   const [tables, setTables] = useState([])
   const [dbInfo, setDbInfo] = useState(null)
   const [connectOpen, setConnectOpen] = useState(false)
+  const [howOpen, setHowOpen] = useState(false)
   const [state, setState] = useState('loading')
   const [busy, setBusy] = useState(false)
   const [draft, setDraft] = useState('')
@@ -222,11 +224,15 @@ export default function App() {
     <Sidebar {...{ tables, state, reload, open, newChat, busy, user, dbInfo, history, activeChatId }} onSelectChat={selectChat} onDeleteChat={deleteChat} onOpenConnect={() => setConnectOpen(true)} onLogout={logout} close={() => setOpen(false)} />
     <main><header><button className="mobile icon" aria-label="Open sidebar" onClick={() => setOpen(true)}><Menu/></button>
       <SquareTerminal size={17}/><strong>Query workspace</strong>
+      <button type="button" className="help-btn" onClick={() => setHowOpen(true)} title="How to use and how it works">
+        <HelpCircle size={13}/> How to use
+      </button>
       <button type="button" className="read-only" onClick={() => setConnectOpen(true)} title="Connect or disconnect read-only database">
         <LockKeyhole size={12}/> {dbInfo?.connected === false ? 'Disconnected' : `Read only${dbInfo?.dialect ? ` · ${dbInfo.dialect}` : ''}`}
       </button></header>
       <Chat {...{ messages, busy, send, draft, setDraft }}/></main>
     <ConnectDbModal open={connectOpen} onClose={() => setConnectOpen(false)} onConnected={handleDbConnected} currentDb={dbInfo} />
+    <HowItWorksModal open={howOpen} onClose={() => setHowOpen(false)} />
     {error && <div role="alert" className="toast">{error}<button aria-label="Dismiss error" onClick={() => setError('')}><X size={16}/></button></div>}
   </div>
 }

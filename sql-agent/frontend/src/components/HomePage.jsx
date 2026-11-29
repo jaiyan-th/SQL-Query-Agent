@@ -159,6 +159,70 @@ export default function HomePage({ onOpenAuth }) {
         </div>
       </section>
 
+      {/* Separate How to Use & How It Works Section */}
+      <section className="home-how-section">
+        <div className="section-head-full">
+          <span className="section-kicker">Guide &amp; Architecture</span>
+          <h2>How to use &amp; how it works</h2>
+        </div>
+
+        <div className="how-grid-two">
+          <div className="how-panel">
+            <h3>How to Use</h3>
+            <div className="how-list">
+              <div className="how-row">
+                <span className="how-badge">1</span>
+                <div>
+                  <strong>Connect your database or test with the default DB</strong>
+                  <p>Sign in and paste your Neon, Supabase, PostgreSQL, or MySQL connection URL. If you just want to explore first, click <em>Use Default DB</em> to test with the built-in sample dataset.</p>
+                </div>
+              </div>
+              <div className="how-row">
+                <span className="how-badge">2</span>
+                <div>
+                  <strong>Ask questions or upload files &amp; images</strong>
+                  <p>Ask in plain English (e.g. <em>&ldquo;Top 5 customers by revenue&rdquo;</em>) or attach CSV, JSON, SQL, TXT files and chart/table screenshots directly in the chat.</p>
+                </div>
+              </div>
+              <div className="how-row">
+                <span className="how-badge">3</span>
+                <div>
+                  <strong>Review answers, charts &amp; source SQL</strong>
+                  <p>Every response gives you a plain-English summary, switchable Table &amp; Chart views, and an expandable <em>Show SQL</em> block to verify the exact query.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="how-panel">
+            <h3>How It Works</h3>
+            <div className="how-list">
+              <div className="how-row">
+                <span className="how-badge">A</span>
+                <div>
+                  <strong>Live Schema Inspection</strong>
+                  <p>Before writing SQL, the agent inspects your database tables, views, and column types so queries match your exact schema.</p>
+                </div>
+              </div>
+              <div className="how-row">
+                <span className="how-badge">B</span>
+                <div>
+                  <strong>AST Read-Only Validation</strong>
+                  <p>Every query is parsed with <code>sqlglot</code> to allow only single read-only <code>SELECT</code> or <code>WITH … SELECT</code> statements—writes, drops, and DDL are blocked.</p>
+                </div>
+              </div>
+              <div className="how-row">
+                <span className="how-badge">C</span>
+                <div>
+                  <strong>Session-Locked Execution &amp; Auto-Charts</strong>
+                  <p>Queries run inside <code>READ ONLY</code> database transactions with timeouts and a 100-row cap, then automatically format trends and categories into charts.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Full-width Footer */}
       <footer className="home-wide-footer">
         <div className="footer-content-full">
