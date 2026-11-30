@@ -493,8 +493,12 @@ header button.read-only:hover {border-color:var(--accent);color:var(--fg)}
 .schema-modal-group-title { margin:0; display:flex; align-items:center; gap:7px; font-size:13px; font-family:"Courier New",monospace; color:var(--accent); border-bottom:1px solid var(--border); padding-bottom:6px }
 .schema-modal-group-title small { margin-left:auto; color:var(--muted); font-weight:500 }
 .schema-modal-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(360px, 1fr)); gap:12px }
+.schema-clean-list { display:flex; flex-direction:column; gap:8px }
 .schema-card { border:1px solid var(--border); border-radius:10px; background:var(--panel); overflow:hidden; display:flex; flex-direction:column }
 .schema-card-head { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 12px; background:var(--bg); border-bottom:1px solid var(--border) }
+.schema-card-toggle { width:100%; border:0; border-bottom:0; text-align:left }
+.schema-card-toggle[aria-expanded="true"] { border-bottom:1px solid var(--border) }
+.schema-card-toggle:hover { background:var(--tint) }
 .schema-card-title { display:flex; align-items:center; gap:7px; font:600 13px/1.4 "Courier New",monospace; color:var(--fg); min-width:0 }
 .schema-card-title strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .schema-card-stats { font:11px/1.4 "Courier New",monospace; color:var(--muted); flex:none }

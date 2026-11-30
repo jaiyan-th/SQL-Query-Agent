@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Layers3, Plus, X, LogOut, PlugZap, MessageSquare, Trash2, History, HelpCircle, ChevronRight, ChevronDown, Database, RotateCw, Table2, KeyRound, RefreshCw, FolderTree, Minus, Maximize2 } from 'lucide-react'
+import { Layers3, Plus, X, LogOut, PlugZap, MessageSquare, Trash2, History, HelpCircle, ChevronRight, Database, RotateCw, Minus } from 'lucide-react'
 
 const SIDEBAR_WIDTH_KEY = 'sql-agent-sidebar-width'
 const DEFAULT_WIDTH = 265
@@ -19,9 +19,7 @@ function initials(name) {
   return parts.slice(0, 2).map(p => p[0]?.toUpperCase() || '').join('') || 'A'
 }
 
-export default function Sidebar({ open, close, newChat, busy, user, tables = [], state, reload, dbInfo, dbHistory = [], onReconnectDb, onDeleteDbHistory, onLogout, onOpenConnect, onOpenSchema, onOpenHow, onOpenProfile, history = [], activeChatId, onSelectChat, onDeleteChat }) {
-  const [expanded, setExpanded] = useState({})
-  const [collapsedSchemas, setCollapsedSchemas] = useState({})
+export default function Sidebar({ open, close, newChat, busy, user, dbInfo, dbHistory = [], onReconnectDb, onDeleteDbHistory, onLogout, onOpenConnect, onOpenHow, onOpenProfile, history = [], activeChatId, onSelectChat, onDeleteChat }) {
   const [width, setWidth] = useState(() => {
     try {
       const saved = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY))
@@ -46,25 +44,6 @@ export default function Sidebar({ open, close, newChat, busy, user, tables = [],
     }
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', onUp)
-  }
-
-  const toggleTable = name => setExpanded(prev => ({ ...prev, [name]: !prev[name] }))
-  const toggleSchema = schemaName => setCollapsedSchemas(prev => ({ ...prev, [schemaName]: !prev[schemaName] }))
-  const isConnected = dbInfo?.connected !== false && !!dbInfo?.dialect
-
-  const defaultSchemaLabel = dbInfo?.dialect === 'postgresql' ? 'public' : (dbInfo?.label || 'tables')
-  const schemaGroups = []
-  const groupMap = new Map()
-  for (const tbl of tables) {
-    const dotIdx = tbl.name.indexOf('.')
-    const schemaName = dotIdx > 0 ? tbl.name.slice(0, dotIdx) : defaultSchemaLabel
-    const shortName = dotIdx > 0 ? tbl.name.slice(dotIdx + 1) : tbl.name
-    if (!groupMap.has(schemaName)) {
-      const group = { schemaName, tables: [] }
-      groupMap.set(schemaName, group)
-      schemaGroups.push(group)
-    }
-    groupMap.get(schemaName).tables.push({ ...tbl, shortName })
   }
 
   return <>
@@ -115,96 +94,6 @@ export default function Sidebar({ open, close, newChat, busy, user, tables = [],
               >
                 <Trash2 size={13}/>
               </button>
-            </div>
-          )
-        })}
-      </div>
-      <div className="schema-head">
-        <span>SCHEMA{isConnected ? ` (${tables.length})` : ''}</span>
-        <div className="schema-head-actions">
-          {onOpenSchema && (
-            <button type="button" className="schema-refresh" onClick={() => { close(); onOpenSchema() }} title="Open full database schema page" aria-label="Open full database schema">
-              <Maximize2 size={12}/>
-            </button>
-          )}
-          {isConnected ? (
-            <button type="button" className="schema-refresh" onClick={reload} disabled={busy || state === 'loading'} title="Refresh database schema" aria-label="Refresh database schema">
-              <RefreshCw size={13} className={state === 'loading' ? 'spin' : ''} />
-            </button>
-          ) : (
-            <Table2 size={14}/>
-          )}
-        </div>
-      </div>
-      <div className="schema-list">
-        {!isConnected && <p className="history-empty">No database connected.</p>}
-        {isConnected && state === 'loading' && <p className="history-empty">Loading schema…</p>}
-        {isConnected && state === 'error' && (
-          <p className="history-empty">
-            Could not load schema.{' '}
-            <button type="button" className="link-inline" onClick={reload}>Retry</button>
-          </p>
-        )}
-        {isConnected && state !== 'loading' && state !== 'error' && !tables.length && (
-          <p className="history-empty">No tables found.</p>
-        )}
-        {isConnected && state !== 'loading' && schemaGroups.map(group => {
-          const isGroupOpen = !collapsedSchemas[group.schemaName]
-          return (
-            <div key={group.schemaName} className="schema-group">
-              <button
-                type="button"
-                className="schema-group-head"
-                onClick={() => toggleSchema(group.schemaName)}
-                aria-expanded={isGroupOpen}
-              >
-                {isGroupOpen ? <ChevronDown size={12}/> : <ChevronRight size={12}/>}
-                <FolderTree size={12}/>
-                <span>{group.schemaName}</span>
-                <small>{group.tables.length}</small>
-              </button>
-              {isGroupOpen && group.tables.map(tbl => {
-                const isOpen = !!expanded[tbl.name]
-                const pkSet = new Set(tbl.primary_key || [])
-                const fkCols = new Set((tbl.foreign_keys || []).flatMap(fk => fk.columns || []))
-                const colCount = (tbl.columns || []).length
-                const metaLabel = tbl.row_count != null ? `${tbl.row_count}r · ${colCount}c` : `${colCount}c`
-                return (
-                  <div key={tbl.name} className="schema-table">
-                    <button
-                      type="button"
-                      className="schema-row"
-                      onClick={() => toggleTable(tbl.name)}
-                      aria-expanded={isOpen}
-                      title={`${tbl.name} (${colCount} columns${tbl.row_count != null ? `, ${tbl.row_count} rows` : ''})`}
-                    >
-                      {isOpen ? <ChevronDown size={13}/> : <ChevronRight size={13}/>}
-                      <Table2 size={13}/>
-                      <span className="schema-table-name">{tbl.shortName}</span>
-                      <small>{metaLabel}</small>
-                    </button>
-                    {isOpen && (
-                      <ul>
-                        {(tbl.columns || []).map(col => (
-                          <li key={col.name}>
-                            <span className="schema-col-name">
-                              {pkSet.has(col.name) && <KeyRound size={10} className="schema-pk" title="Primary key" />}
-                              {col.name}
-                              {fkCols.has(col.name) && <span className="schema-badge" title="Foreign key">FK</span>}
-                            </span>
-                            <span className="schema-col-type">{col.type}</span>
-                          </li>
-                        ))}
-                        {(tbl.foreign_keys || []).map((fk, idx) => (
-                          <li key={`fk-${idx}`} className="schema-fk-note">
-                            <span>{(fk.columns || []).join(', ')} → {fk.table}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                )
-              })}
             </div>
           )
         })}
