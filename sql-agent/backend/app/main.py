@@ -208,6 +208,8 @@ def chat(request: Question, _user: dict = Depends(auth.require_user)):
         raise HTTPException(422, str(exc))
     except SQLAlchemyError:
         raise HTTPException(503, "Database unavailable. Check DB_URL or run the SQLite seed script.")
+    except Exception as exc:
+        raise HTTPException(500, f"Could not process query: {str(exc).splitlines()[0][:180]}")
     finally:
         chat_slots.release()
 

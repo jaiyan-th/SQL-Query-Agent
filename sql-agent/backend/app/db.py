@@ -178,9 +178,9 @@ def read_connection():
         elif dialect == "postgresql":
             conn.exec_driver_sql("SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY")
             conn.exec_driver_sql("SET TRANSACTION READ ONLY")
-            conn.exec_driver_sql(f"SET LOCAL statement_timeout = {TIMEOUT_SECONDS * 1000}")
+            conn.exec_driver_sql(f"SET LOCAL statement_timeout = {max(TIMEOUT_SECONDS, 15) * 1000}")
         else:
-            conn.exec_driver_sql(f"SET SESSION MAX_EXECUTION_TIME={TIMEOUT_SECONDS * 1000}")
+            conn.exec_driver_sql(f"SET SESSION MAX_EXECUTION_TIME={max(TIMEOUT_SECONDS, 15) * 1000}")
             conn.exec_driver_sql("SET SESSION TRANSACTION READ ONLY")
             conn.exec_driver_sql("START TRANSACTION READ ONLY")
         try:

@@ -23,7 +23,6 @@ TOOLS = [
 ]
 
 
-SYSTEM_TABLES = {"saved_databases"}
 SYSTEM_SCHEMAS = {"information_schema", "pg_catalog", "pg_toast"}
 
 
@@ -56,8 +55,6 @@ def _allowed_tables(inspector, dialect_name=None):
 
     def add_items(items, schema_name=None):
         for item in items:
-            if item.lower() in SYSTEM_TABLES and (schema_name is None or schema_name == default_schema):
-                continue
             full = f"{schema_name}.{item}" if schema_name and schema_name != default_schema else item
             if full not in seen:
                 seen.add(full)
@@ -216,16 +213,27 @@ def dispatch(name, args):
                 raw_cols = inspector.get_columns(tbl, schema=sch) if sch else inspector.get_columns(tbl)
                 columns = [{"name": c["name"], "type": str(c["type"])} for c in raw_cols]
             except Exception:
-                pass
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
             try:
                 pk = (inspector.get_pk_constraint(tbl, schema=sch) if sch else inspector.get_pk_constraint(tbl)).get("constrained_columns", []) or []
             except Exception:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
                 pk = []
             try:
                 raw_fks = inspector.get_foreign_keys(tbl, schema=sch) if sch else inspector.get_foreign_keys(tbl)
                 fks = [{"columns": k["constrained_columns"], "table": k["referred_table"],
                         "target_columns": k["referred_columns"]} for k in raw_fks]
             except Exception:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
                 fks = []
             sample = {"columns": [], "rows": [], "truncated": False}
             try:
@@ -234,6 +242,10 @@ def dispatch(name, args):
                     if not columns and sample["columns"]:
                         columns = [{"name": k, "type": "unknown"} for k in sample["columns"]]
             except (DBAPIError, SQLAlchemyError, Exception):
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
                 sample = {"columns": [], "rows": [], "truncated": False, "note": "Sample rows unavailable for this table."}
             return {"name": target, "columns": columns, "primary_key": pk, "foreign_keys": fks, "sample": sample}
         if name == "run_sql" and set(args) == {"query"}:

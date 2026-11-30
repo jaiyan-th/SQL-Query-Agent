@@ -251,15 +251,14 @@ class AgentTests(unittest.TestCase):
                     tables = res.json()["tables"]
                     names = [t["name"] for t in tables]
                     self.assertIn("users", names)
-                    self.assertNotIn("saved_databases", names)
+                    self.assertIn("saved_databases", names)
                     users_meta = next(t for t in tables if t["name"] == "users")
                     self.assertEqual(users_meta["row_count"], 1)
                     self.assertEqual(users_meta["primary_key"], ["id"])
                     self.assertEqual([c["name"] for c in users_meta["columns"]], ["id", "email", "password_hash"])
-                    self.assertEqual(dispatch("list_tables", {})["tables"], ["users"])
+                    self.assertEqual(dispatch("list_tables", {})["tables"], ["saved_databases", "users"])
                     self.assertEqual(dispatch("run_sql", {"query": "SELECT email FROM users"})["rows"], [["a@example.com"]])
-                    with self.assertRaises(ValueError):
-                        validate("SELECT * FROM saved_databases", "sqlite")
+                    self.assertEqual(dispatch("run_sql", {"query": "SELECT COUNT(*) FROM saved_databases"})["rows"], [[0]])
             finally:
                 test_engine.dispose()
 
