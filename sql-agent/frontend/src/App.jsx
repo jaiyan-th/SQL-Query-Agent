@@ -12,10 +12,16 @@ import Chat from './components/Chat'
 const HISTORY_KEY_PREFIX = 'sql-agent-history:'
 const MAX_HISTORY = 30
 
-function loadHistory(userId) {
-  if (!userId) return []
+function historyKey(user) {
+  if (!user?.id || !user?.email) return ''
+  return `${HISTORY_KEY_PREFIX}${user.id}:${user.email.toLowerCase()}`
+}
+
+function loadHistory(user) {
+  const key = historyKey(user)
+  if (!key) return []
   try {
-    const raw = localStorage.getItem(HISTORY_KEY_PREFIX + userId)
+    const raw = localStorage.getItem(key)
     const parsed = JSON.parse(raw || '[]')
     return Array.isArray(parsed) ? parsed : []
   } catch {
@@ -23,8 +29,9 @@ function loadHistory(userId) {
   }
 }
 
-function saveHistory(userId, items) {
-  if (!userId) return
+function saveHistory(user, items) {
+  const key = historyKey(user)
+  if (!key) return
   try {
     const compact = items.slice(0, MAX_HISTORY).map(item => ({
       ...item,
@@ -34,7 +41,7 @@ function saveHistory(userId, items) {
           : m
       ),
     }))
-    localStorage.setItem(HISTORY_KEY_PREFIX + userId, JSON.stringify(compact))
+    localStorage.setItem(key, JSON.stringify(compact))
   } catch {}
 }
 
@@ -64,12 +71,12 @@ export default function App() {
   const [open, setOpen] = useState(false)
   const [error, setError] = useState('')
 
-  function upsertHistory(userId, chatId, nextMessages) {
-    if (!userId || !nextMessages.length) return
+  function upsertHistory(currentUser, chatId, nextMessages) {
+    if (!historyKey(currentUser) || !nextMessages.length) return
     setHistory(prev => {
       const entry = { id: chatId, title: chatTitle(nextMessages), messages: nextMessages, updatedAt: Date.now() }
       const next = [entry, ...prev.filter(item => item.id !== chatId)].slice(0, MAX_HISTORY)
-      saveHistory(userId, next)
+      saveHistory(currentUser, next)
       return next
     })
   }
@@ -211,7 +218,7 @@ export default function App() {
     getMe()
       .then(async res => {
         setUser(res.user)
-        setHistory(loadHistory(res.user?.id))
+        setHistory(loadHistory(res.user))
         getDbHistory().then(h => setDbHistory(h.history || [])).catch(() => {})
         try {
           const disc = await disconnectDb()
@@ -229,7 +236,7 @@ export default function App() {
   async function handleAuth(result) {
     setToken(result.token)
     setUser(result.user)
-    setHistory(loadHistory(result.user?.id))
+    setHistory(loadHistory(result.user))
     setError('')
     getDbHistory().then(h => setDbHistory(h.history || [])).catch(() => {})
     try {
@@ -258,7 +265,7 @@ export default function App() {
       const reply = await ask(chatId, text, attachments)
       const complete = [...withUser, reply]
       setMessages(complete)
-      upsertHistory(user?.id, chatId, complete)
+      upsertHistory(user, chatId, complete)
       return true
     }
     catch (e) {
@@ -299,7 +306,7 @@ export default function App() {
   function deleteChat(chatId) {
     setHistory(prev => {
       const next = prev.filter(item => item.id !== chatId)
-      saveHistory(user?.id, next)
+      saveHistory(user, next)
       return next
     })
     if (activeChatId === chatId) {
@@ -312,7 +319,7 @@ export default function App() {
 
   function clearHistory() {
     setHistory([])
-    saveHistory(user?.id, [])
+    saveHistory(user, [])
     const id = crypto.randomUUID()
     session.current = id
     setActiveChatId(id)

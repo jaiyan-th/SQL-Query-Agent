@@ -193,15 +193,16 @@ def delete_db_history_item(item_id: int, user: dict = Depends(auth.require_user)
 
 
 @app.post("/api/chat")
-def chat(request: Question, _user: dict = Depends(auth.require_user)):
+def chat(request: Question, user: dict = Depends(auth.require_user)):
     message = request.message.strip()
     attachments = [a.model_dump() for a in request.attachments]
     if not message and not attachments:
         raise HTTPException(422, "Enter a question or attach a file/image.")
     if not chat_slots.acquire(blocking=False):
         raise HTTPException(429, "The workspace is busy. Try again shortly.", headers={"Retry-After": "3"})
+    scoped_session = f"{user['id']}:{user['email']}:{request.session_id}"
     try:
-        return agent.chat(request.session_id, message, attachments)
+        return agent.chat(scoped_session, message, attachments)
     except agent.AgentError as exc:
         raise HTTPException(exc.code, str(exc))
     except ValueError as exc:
@@ -215,8 +216,8 @@ def chat(request: Question, _user: dict = Depends(auth.require_user)):
 
 
 @app.post("/api/reset")
-def reset(request: Session, _user: dict = Depends(auth.require_user)):
-    agent.reset(request.session_id)
+def reset(request: Session, user: dict = Depends(auth.require_user)):
+    agent.reset(f"{user['id']}:{user['email']}:{request.session_id}")
     return {"status": "cleared"}
 
 
