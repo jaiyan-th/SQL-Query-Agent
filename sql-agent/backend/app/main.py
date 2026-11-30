@@ -60,6 +60,7 @@ class Question(Session):
 class DbConnectRequest(BaseModel):
     db_url: str = Field(min_length=5, max_length=2000)
     password: str | None = Field(default=None, max_length=512)
+    verify_password: str | None = Field(default=None, max_length=512)
 
 
 class DbReconnectRequest(BaseModel):
@@ -147,11 +148,22 @@ def get_db_info(user: dict = Depends(auth.require_user)):
 def connect_db(request: DbConnectRequest, user: dict = Depends(auth.require_user)):
     with db.user_context(user["email"]):
         try:
+            url_obj = make_url(request.db_url.strip())
+            if url_obj.get_backend_name() in {"postgresql", "mysql"}:
+                if request.verify_password is not None and request.password != request.verify_password:
+                    raise ValueError("Database passwords do not match.")
             target_url = _apply_db_password(request.db_url, request.password)
             info = db.switch_engine(target_url)
             full_info = {**info, "connected": True}
             tables = tools.schema()
-            auth.save_database_history(user["id"], full_info["dialect"], full_info["label"], db_url=target_url, is_default=False)
+            auth.save_database_history(
+                user["id"],
+                full_info["dialect"],
+                full_info["label"],
+                db_url=target_url,
+                is_default=False,
+                db_password=request.password,
+            )
             return {"status": "connected", "db": full_info, "tables": tables, "history": auth.list_database_history(user["id"])}
         except ValueError as exc:
             raise HTTPException(422, str(exc))
@@ -210,14 +222,24 @@ def reconnect_saved_db(item_id: int, request: DbReconnectRequest | None = None, 
         raise HTTPException(404, "Saved database not found.")
     with db.user_context(user["email"]):
         try:
+            pw = request.password if request else None
             if saved["is_default"]:
                 target_url = config.DB_URL
             else:
-                target_url = _apply_db_password(saved["db_url"], request.password if request else None)
+                target_url = _apply_db_password(saved["db_url"], pw)
+                if saved["dialect"] in {"postgresql", "mysql"} and not auth.verify_saved_db_password(saved, pw or ""):
+                    raise ValueError("Incorrect database password for this saved connection.")
             info = db.switch_engine(target_url)
             full_info = {**info, "connected": True}
             tables = tools.schema()
-            auth.save_database_history(user["id"], full_info["dialect"], full_info["label"], db_url=saved["db_url"], is_default=bool(saved["is_default"]))
+            auth.save_database_history(
+                user["id"],
+                full_info["dialect"],
+                full_info["label"],
+                db_url=saved["db_url"],
+                is_default=bool(saved["is_default"]),
+                db_password=pw if (not saved.get("password_hash") and pw) else None,
+            )
             return {"status": "connected", "db": full_info, "tables": tables, "history": auth.list_database_history(user["id"])}
         except ValueError as exc:
             raise HTTPException(422, str(exc))

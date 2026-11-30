@@ -314,6 +314,26 @@ class AgentTests(unittest.TestCase):
         self.assertTrue(enc.startswith("enc:v1:"))
         self.assertEqual(auth._decrypt_text(enc), sanitized)
 
+        # Verify 2x password mismatch on new connect and 1x password hash verification on reconnect
+        mismatch = self.api.post(
+            "/api/db/connect",
+            json={"db_url": "postgresql+psycopg2://reader@db.example.com:5432/neondb", "password": "pw1", "verify_password": "pw2"},
+            headers=h1,
+        )
+        self.assertEqual(mismatch.status_code, 422)
+        self.assertIn("match", mismatch.json()["detail"].lower())
+
+        u1_id = u1.json()["user"]["id"]
+        auth.save_database_history(u1_id, "postgresql", "db.example.com:5432/neondb", db_url=sanitized, db_password="my-db-password")
+        hist = auth.list_database_history(u1_id)
+        saved_item = auth.get_saved_database(u1_id, hist[0]["id"])
+        self.assertTrue(saved_item["password_hash"])
+        self.assertNotIn("my-db-password", saved_item["password_hash"])
+        self.assertTrue(auth.verify_saved_db_password(saved_item, "my-db-password"))
+        self.assertFalse(auth.verify_saved_db_password(saved_item, "wrong-password"))
+        wrong_reconn = self.api.post(f"/api/db/reconnect/{hist[0]['id']}", json={"password": "wrong-password"}, headers=h1)
+        self.assertEqual(wrong_reconn.status_code, 422)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { Database, Upload, Link2, RotateCcw, Unplug, X, Loader2, ShieldCheck, Copy, Check, ChevronDown } from 'lucide-react'
-import { connectDb, disconnectDb, resetDb, uploadDb } from '../api'
+import { connectDb, disconnectDb, reconnectDbApi, resetDb, uploadDb } from '../api'
 
 const PRESETS = [
   { label: 'Supabase', url: 'postgresql+psycopg2://sql_agent_reader@db.PROJECT_REF.supabase.co:5432/postgres?sslmode=require' },
@@ -24,23 +24,27 @@ function toBase64(buffer) {
   return btoa(binary)
 }
 
-export default function ConnectDbModal({ open, onClose, onConnected, currentDb, initialUrl = '' }) {
+export default function ConnectDbModal({ open, onClose, onConnected, currentDb, reconnectItem = null }) {
   const [tab, setTab] = useState('url')
   const [dbUrl, setDbUrl] = useState('')
   const [dbPassword, setDbPassword] = useState('')
+  const [verifyPassword, setVerifyPassword] = useState('')
   const [file, setFile] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
 
+  const isReconnect = !!reconnectItem
+
   useEffect(() => {
     if (open) {
       setTab('url')
-      if (initialUrl) setDbUrl(initialUrl)
+      if (reconnectItem?.db_url) setDbUrl(reconnectItem.db_url)
       setDbPassword('')
+      setVerifyPassword('')
       setError('')
     }
-  }, [open, initialUrl])
+  }, [open, reconnectItem])
 
   if (!open) return null
 
@@ -57,11 +61,18 @@ export default function ConnectDbModal({ open, onClose, onConnected, currentDb, 
   async function handleConnectUrl(e) {
     e.preventDefault()
     if (busy || !dbUrl.trim()) return
+    if (!isReconnect && needsPassword && dbPassword !== verifyPassword) {
+      setError('Database passwords do not match.')
+      return
+    }
     setBusy(true); setError('')
     try {
       const url = dbUrl.trim()
-      const res = await connectDb(url, dbPassword)
+      const res = isReconnect
+        ? await reconnectDbApi(reconnectItem.id, dbPassword)
+        : await connectDb(url, dbPassword, verifyPassword)
       setDbPassword('')
+      setVerifyPassword('')
       onConnected(res)
       onClose()
     } catch (err) {
@@ -162,16 +173,29 @@ export default function ConnectDbModal({ open, onClose, onConnected, currentDb, 
               />
             </label>
             <label>
-              <span>Database Password (required for each user, never stored)</span>
+              <span>{isReconnect ? 'Database Password (enter once to reconnect)' : 'Database Password'}</span>
               <input
                 type="password"
-                placeholder="Enter your database password"
+                placeholder={isReconnect ? 'Enter your saved database password' : 'Enter your database password'}
                 value={dbPassword}
                 onChange={e => setDbPassword(e.target.value)}
                 autoComplete="current-password"
                 required={needsPassword}
               />
             </label>
+            {!isReconnect && needsPassword && (
+              <label>
+                <span>Verify Database Password</span>
+                <input
+                  type="password"
+                  placeholder="Re-enter your database password"
+                  value={verifyPassword}
+                  onChange={e => setVerifyPassword(e.target.value)}
+                  autoComplete="new-password"
+                  required
+                />
+              </label>
+            )}
             <div className="ro-note">
               <ShieldCheck size={15} />
               <span><strong>Automatic read-only:</strong> Just paste any PostgreSQL, MySQL, or SQLite URL — the backend locks the session to <code>READ ONLY</code> transactions and <code>sqlglot</code> blocks all non-<code>SELECT</code> queries.</span>

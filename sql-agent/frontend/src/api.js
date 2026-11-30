@@ -48,7 +48,7 @@ export const signup = (name, email, password) => request('auth/signup', { name, 
 export const login = (email, password) => request('auth/login', { email, password })
 export const getMe = () => request('auth/me')
 export const getSchema = () => request('schema')
-export const connectDb = (db_url, password = '') => request('db/connect', password ? { db_url, password } : { db_url })
+export const connectDb = (db_url, password = '', verify_password = '') => request('db/connect', password ? { db_url, password, verify_password } : { db_url })
 export const uploadDb = (filename, data_base64) => request('db/upload', { filename, data_base64 })
 export const resetDb = () => request('db/reset', {})
 export const disconnectDb = () => request('db/disconnect', {})

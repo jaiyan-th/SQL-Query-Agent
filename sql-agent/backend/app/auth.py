@@ -24,6 +24,7 @@ from sqlalchemy import (
     delete,
     desc,
     insert,
+    inspect,
     select,
     update,
 )
@@ -63,6 +64,7 @@ saved_databases_table = Table(
     Column("dialect", String(32), nullable=False),
     Column("label", String(255), nullable=False),
     Column("db_url", Text, nullable=False, default=""),
+    Column("password_hash", String(256), nullable=False, default=""),
     Column("is_default", Integer, nullable=False, default=0),
     Column("last_connected_at", BigInteger, nullable=False),
 )
@@ -104,6 +106,9 @@ def _get_auth_engine(ensure_tables: bool = True):
     if ensure_tables:
         with engine.begin() as conn:
             _metadata.create_all(conn, checkfirst=True)
+            cols = {c["name"] for c in inspect(conn).get_columns("saved_databases")}
+            if "password_hash" not in cols:
+                conn.exec_driver_sql("ALTER TABLE saved_databases ADD COLUMN password_hash VARCHAR(256) NOT NULL DEFAULT ''")
     return engine
 
 
@@ -285,12 +290,20 @@ def _decrypt_text(stored: str) -> str:
         return ""
 
 
-def save_database_history(user_id: int, dialect: str, label: str, db_url: str = "", is_default: bool = False) -> None:
+def save_database_history(
+    user_id: int,
+    dialect: str,
+    label: str,
+    db_url: str = "",
+    is_default: bool = False,
+    db_password: str | None = None,
+) -> None:
     engine = _get_auth_engine()
     now = int(time.time())
     default_flag = 1 if is_default else 0
     sanitized = "" if is_default else sanitize_db_url(db_url)
     stored_url = _encrypt_text(sanitized) if sanitized else ""
+    pw_hash = _hash_password(db_password) if (db_password and not is_default) else None
     with engine.begin() as conn:
         existing = conn.execute(
             select(saved_databases_table.c.id).where(
@@ -303,10 +316,13 @@ def save_database_history(user_id: int, dialect: str, label: str, db_url: str = 
             )
         ).first()
         if existing:
+            values = {"db_url": stored_url, "last_connected_at": now}
+            if pw_hash is not None:
+                values["password_hash"] = pw_hash
             conn.execute(
                 update(saved_databases_table)
                 .where(saved_databases_table.c.id == existing[0])
-                .values(db_url=stored_url, last_connected_at=now)
+                .values(**values)
             )
         else:
             conn.execute(
@@ -315,10 +331,18 @@ def save_database_history(user_id: int, dialect: str, label: str, db_url: str = 
                     dialect=dialect,
                     label=label,
                     db_url=stored_url,
+                    password_hash=pw_hash or "",
                     is_default=default_flag,
                     last_connected_at=now,
                 )
             )
+
+
+def verify_saved_db_password(saved: dict, password: str) -> bool:
+    stored_hash = saved.get("password_hash") or ""
+    if not stored_hash:
+        return True
+    return _verify_password(password, stored_hash)
 
 
 def list_database_history(user_id: int, limit: int = 10) -> list[dict]:
@@ -364,6 +388,7 @@ def get_saved_database(user_id: int, item_id: int) -> dict | None:
                 saved_databases_table.c.dialect,
                 saved_databases_table.c.label,
                 saved_databases_table.c.db_url,
+                saved_databases_table.c.password_hash,
                 saved_databases_table.c.is_default,
             ).where(
                 and_(
@@ -380,6 +405,7 @@ def get_saved_database(user_id: int, item_id: int) -> dict | None:
         "dialect": row["dialect"],
         "label": row["label"],
         "db_url": "" if is_def else _decrypt_text(row["db_url"]),
+        "password_hash": row["password_hash"] or "",
         "is_default": is_def,
         "requires_password": (not is_def) and row["dialect"] in {"postgresql", "mysql"},
     }
