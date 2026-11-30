@@ -212,11 +212,15 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(self.api.get("/api/auth/me", headers=headers).status_code, 200)
 
         engine = auth._get_auth_engine(ensure_tables=False)
+        auth.save_database_history(user_id, "postgresql", "temp.db/neondb", db_url="postgresql+psycopg2://u@temp.db/neondb")
+        agent.sessions[f"{user_id}:temp@example.com:s1"] = [{"role": "user", "content": "hi"}]
         with engine.begin() as conn:
             conn.execute(auth.users_table.delete().where(auth.users_table.c.id == user_id))
 
         self.assertEqual(self.api.get("/api/auth/me", headers=headers).status_code, 401)
         self.assertEqual(self.api.get("/api/schema", headers=headers).status_code, 401)
+        self.assertEqual(auth.list_database_history(user_id), [])
+        self.assertNotIn(f"{user_id}:temp@example.com:s1", agent.sessions)
 
         with tempfile.TemporaryDirectory() as tmp:
             isolated_auth = Path(tmp) / "isolated_auth.sqlite"

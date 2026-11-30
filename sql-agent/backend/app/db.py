@@ -156,6 +156,16 @@ def disconnect_engine() -> dict:
     return {"connected": False, "dialect": "", "label": "Disconnected"}
 
 
+def disconnect_owner(owner: str | None) -> None:
+    if not owner:
+        return
+    norm = owner.strip().lower()
+    with _engine_lock:
+        entry = _user_engines.pop(norm, None)
+    if entry and entry["engine"] is not None:
+        entry["engine"].dispose()
+
+
 def _verify_read_connection(target_engine):
     with target_engine.connect() as conn:
         dialect = conn.dialect.name

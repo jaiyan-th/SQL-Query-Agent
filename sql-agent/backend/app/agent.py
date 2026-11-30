@@ -201,3 +201,10 @@ def chat(session_id, question, attachments=None):
 def reset(session_id):
     with session_locks[hash(session_id) % len(session_locks)], sessions_lock:
         sessions.pop(session_id, None)
+
+
+def clear_user_sessions(user_id: int, email: str) -> None:
+    prefix = f"{user_id}:{email.strip().lower()}:"
+    with sessions_lock:
+        for key in [k for k in sessions if k.startswith(prefix)]:
+            sessions.pop(key, None)

@@ -14,6 +14,7 @@ from fastapi import Header, HTTPException
 from sqlalchemy import (
     BigInteger,
     Column,
+    ForeignKey,
     Integer,
     MetaData,
     String,
@@ -32,7 +33,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
-from . import config
+from . import agent, config, db
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7  # 7 days
@@ -60,7 +61,7 @@ saved_databases_table = Table(
     "saved_databases",
     _metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
-    Column("user_id", Integer, nullable=False, index=True),
+    Column("user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True),
     Column("dialect", String(32), nullable=False),
     Column("label", String(255), nullable=False),
     Column("db_url", Text, nullable=False, default=""),
@@ -106,9 +107,25 @@ def _get_auth_engine(ensure_tables: bool = True):
     if ensure_tables:
         with engine.begin() as conn:
             _metadata.create_all(conn, checkfirst=True)
-            cols = {c["name"] for c in inspect(conn).get_columns("saved_databases")}
+            inspector = inspect(conn)
+            cols = {c["name"] for c in inspector.get_columns("saved_databases")}
             if "password_hash" not in cols:
                 conn.exec_driver_sql("ALTER TABLE saved_databases ADD COLUMN password_hash VARCHAR(256) NOT NULL DEFAULT ''")
+            if conn.dialect.name == "postgresql":
+                conn.exec_driver_sql("DELETE FROM saved_databases WHERE user_id NOT IN (SELECT id FROM users)")
+                fks = inspector.get_foreign_keys("saved_databases")
+                has_cascade = any(
+                    fk.get("referred_table") == "users" and fk.get("options", {}).get("ondelete", "").upper() == "CASCADE"
+                    for fk in fks
+                )
+                if not has_cascade:
+                    for fk in fks:
+                        if fk.get("referred_table") == "users" and fk.get("name"):
+                            conn.exec_driver_sql(f'ALTER TABLE saved_databases DROP CONSTRAINT IF EXISTS "{fk["name"]}"')
+                    conn.exec_driver_sql(
+                        "ALTER TABLE saved_databases ADD CONSTRAINT fk_saved_databases_user_id "
+                        "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE"
+                    )
     return engine
 
 
@@ -141,6 +158,16 @@ def _sign_token(user: dict) -> str:
     return f"{body}.{sig}"
 
 
+def _purge_deleted_user_state(engine, user_id: int, email: str) -> None:
+    db.disconnect_owner(email)
+    agent.clear_user_sessions(user_id, email)
+    try:
+        with engine.begin() as conn:
+            conn.execute(delete(saved_databases_table).where(saved_databases_table.c.user_id == user_id))
+    except SQLAlchemyError:
+        pass
+
+
 def verify_token(token: str) -> dict:
     try:
         body, sig = token.split(".", 1)
@@ -156,8 +183,8 @@ def verify_token(token: str) -> dict:
     except Exception as exc:
         raise HTTPException(401, "Session expired or invalid. Please sign in again.") from exc
 
+    engine = _get_auth_engine(ensure_tables=False)
     try:
-        engine = _get_auth_engine(ensure_tables=False)
         with engine.connect() as conn:
             row = conn.execute(
                 select(
@@ -173,9 +200,11 @@ def verify_token(token: str) -> dict:
                 )
             ).mappings().first()
     except SQLAlchemyError as exc:
+        _purge_deleted_user_state(engine, user_id, email)
         raise HTTPException(401, "Session expired or invalid. Please sign in again.") from exc
 
     if not row:
+        _purge_deleted_user_state(engine, user_id, email)
         raise HTTPException(401, "Session expired or invalid. Please sign in again.")
 
     return {"id": row["id"], "name": row["name"], "email": row["email"], "created_at": row["created_at"]}
