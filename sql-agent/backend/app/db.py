@@ -24,7 +24,7 @@ _active_owner: ContextVar[str | None] = ContextVar("db_active_owner", default=No
 _user_engines: OrderedDict[str, dict] = OrderedDict()
 
 
-def make_engine(address):
+def make_engine(address, owner: str | None = None):
     url = make_url(address)
     dialect = url.get_backend_name()
     if dialect == "sqlite":
@@ -44,11 +44,17 @@ def make_engine(address):
         return create_engine("sqlite://", creator=connect, poolclass=NullPool)
     if dialect not in {"postgresql", "mysql"}:
         raise ValueError("DB_URL must use SQLite, PostgreSQL, or MySQL.")
+    connect_args = {"connect_timeout": max(TIMEOUT_SECONDS, 15)}
     if url.drivername in {"postgresql", "postgres"}:
         url = url.set(drivername="postgresql+psycopg2")
     elif url.drivername == "mysql":
         url = url.set(drivername="mysql+pymysql")
-    return create_engine(url, pool_pre_ping=True, connect_args={"connect_timeout": max(TIMEOUT_SECONDS, 15)})
+    if dialect == "postgresql":
+        app_name = f"sql-agent:{owner}" if owner else "sql-agent"
+        connect_args["application_name"] = app_name[:63]
+        if url.host and url.host not in {"localhost", "127.0.0.1", "::1"} and "sslmode" not in url.query:
+            url = url.update_query_dict({"sslmode": "require"})
+    return create_engine(url, pool_pre_ping=True, connect_args=connect_args)
 
 
 try:
@@ -165,7 +171,8 @@ def _verify_read_connection(target_engine):
 def switch_engine(address: str) -> dict:
     global engine, _current_url, _last_activity, _user_connected
     clean_addr = address.strip()
-    candidate = make_engine(clean_addr)
+    owner = _active_owner.get()
+    candidate = make_engine(clean_addr, owner=owner)
     try:
         _verify_read_connection(candidate)
     except Exception:

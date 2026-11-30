@@ -75,10 +75,9 @@ def _apply_db_password(raw_url: str, password: str | None) -> str:
     clean = (raw_url or "").strip()
     url = make_url(clean)
     if url.get_backend_name() in {"postgresql", "mysql"}:
-        if password is not None and password != "":
-            url = url.set(password=password)
-        if not url.password or url.password == "PASSWORD":
-            raise ValueError("Enter the database password to connect.")
+        if not password or password == "PASSWORD":
+            raise ValueError("Enter your database password to connect.")
+        url = url.set(password=password)
         return url.render_as_string(hide_password=False)
     return clean
 

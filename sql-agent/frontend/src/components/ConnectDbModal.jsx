@@ -3,9 +3,9 @@ import { Database, Upload, Link2, RotateCcw, Unplug, X, Loader2, ShieldCheck, Co
 import { connectDb, disconnectDb, resetDb, uploadDb } from '../api'
 
 const PRESETS = [
-  { label: 'Supabase', url: 'postgresql+psycopg2://sql_agent_reader:PASSWORD@db.PROJECT_REF.supabase.co:5432/postgres?sslmode=require' },
-  { label: 'Neon', url: 'postgresql+psycopg2://sql_agent_reader:PASSWORD@ep-ENDPOINT.REGION.aws.neon.tech/neondb?sslmode=require' },
-  { label: 'MySQL', url: 'mysql+pymysql://sql_agent_reader:PASSWORD@localhost:3306/analytics' },
+  { label: 'Supabase', url: 'postgresql+psycopg2://sql_agent_reader@db.PROJECT_REF.supabase.co:5432/postgres?sslmode=require' },
+  { label: 'Neon', url: 'postgresql+psycopg2://sql_agent_reader@ep-ENDPOINT.REGION.aws.neon.tech/neondb?sslmode=require' },
+  { label: 'MySQL', url: 'mysql+pymysql://sql_agent_reader@localhost:3306/analytics' },
   { label: 'SQLite', url: 'sqlite:///retail.sqlite' },
 ]
 
@@ -43,6 +43,8 @@ export default function ConnectDbModal({ open, onClose, onConnected, currentDb, 
   }, [open, initialUrl])
 
   if (!open) return null
+
+  const needsPassword = !!dbUrl.trim() && !dbUrl.trim().toLowerCase().startsWith('sqlite')
 
   async function copySql() {
     try {
@@ -160,13 +162,14 @@ export default function ConnectDbModal({ open, onClose, onConnected, currentDb, 
               />
             </label>
             <label>
-              <span>Database Password (per-user, never stored)</span>
+              <span>Database Password (required for each user, never stored)</span>
               <input
                 type="password"
                 placeholder="Enter your database password"
                 value={dbPassword}
                 onChange={e => setDbPassword(e.target.value)}
                 autoComplete="current-password"
+                required={needsPassword}
               />
             </label>
             <div className="ro-note">
