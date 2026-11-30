@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import sqlite3
 import tempfile
 from collections import OrderedDict
@@ -7,6 +8,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from threading import Lock
 from time import monotonic
+from uuid import uuid4
 
 from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
@@ -228,7 +230,9 @@ def save_uploaded_sqlite(filename: str, data_base64: str) -> dict:
         raise ValueError("Uploaded file is not a valid SQLite 3 database.")
     safe_name = Path(filename or "uploaded.sqlite").name
     safe_name = "".join(c if c.isalnum() or c in "._-" else "_" for c in safe_name) or "uploaded.sqlite"
-    upload_dir = Path(tempfile.gettempdir()) / "sql_query_agent_uploads"
+    owner = _active_owner.get()
+    owner_dir = hashlib.sha256(owner.encode()).hexdigest()[:12] if owner else uuid4().hex[:12]
+    upload_dir = Path(tempfile.gettempdir()) / "sql_query_agent_uploads" / owner_dir
     upload_dir.mkdir(parents=True, exist_ok=True)
     target = upload_dir / safe_name
     target.write_bytes(raw)
