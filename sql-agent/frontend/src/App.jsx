@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Menu, SquareTerminal, LockKeyhole, X, HelpCircle } from 'lucide-react'
+import { Menu, SquareTerminal, LockKeyhole, X, HelpCircle, Database } from 'lucide-react'
 import { ask, deleteDbHistoryApi, disconnectDb, disconnectDbKeepalive, getDbHistory, getMe, getSchema, getToken, reconnectDbApi, reset, setToken, setUnauthorizedHandler } from './api'
 import AuthPage from './components/AuthPage'
 import HomePage from './components/HomePage'
 import ConnectDbModal from './components/ConnectDbModal'
 import HowItWorksModal from './components/HowItWorksModal'
 import ProfileModal from './components/ProfileModal'
+import SchemaModal from './components/SchemaModal'
 import Sidebar from './components/Sidebar'
 import Chat from './components/Chat'
 
@@ -65,6 +66,7 @@ export default function App() {
   const [connectOpen, setConnectOpen] = useState(false)
   const [reconnectItem, setReconnectItem] = useState(null)
   const [howOpen, setHowOpen] = useState(false)
+  const [schemaOpen, setSchemaOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [state, setState] = useState('loading')
   const [busy, setBusy] = useState(false)
@@ -92,6 +94,7 @@ export default function App() {
     setAuthView('login')
     setConnectOpen(false)
     setHowOpen(false)
+    setSchemaOpen(false)
     setProfileOpen(false)
     setMessages([])
     setHistory([])
@@ -361,10 +364,13 @@ export default function App() {
   }
 
   return <div className="shell light">
-    <Sidebar {...{ tables, state, reload, open, newChat, busy, user, dbInfo, dbHistory, history, activeChatId }} onReconnectDb={reconnectDb} onDeleteDbHistory={deleteDbHistory} onSelectChat={selectChat} onDeleteChat={deleteChat} onOpenConnect={() => { setReconnectItem(null); setConnectOpen(true) }} onOpenHow={() => setHowOpen(true)} onOpenProfile={() => setProfileOpen(true)} onLogout={logout} close={() => setOpen(false)} />
+    <Sidebar {...{ tables, state, reload, open, newChat, busy, user, dbInfo, dbHistory, history, activeChatId }} onReconnectDb={reconnectDb} onDeleteDbHistory={deleteDbHistory} onSelectChat={selectChat} onDeleteChat={deleteChat} onOpenConnect={() => { setReconnectItem(null); setConnectOpen(true) }} onOpenSchema={() => setSchemaOpen(true)} onOpenHow={() => setHowOpen(true)} onOpenProfile={() => setProfileOpen(true)} onLogout={logout} close={() => setOpen(false)} />
     <main><header><button className="mobile icon" aria-label="Open sidebar" onClick={() => setOpen(true)}><Menu/></button>
       <SquareTerminal size={17}/><strong>Query workspace</strong>
-      <button type="button" className="help-btn" onClick={() => setHowOpen(true)} title="How to use and how it works">
+      <button type="button" className="help-btn" onClick={() => setSchemaOpen(true)} title="View full database schema and details">
+        <Database size={13}/> Schema{dbInfo?.connected !== false && tables.length ? ` (${tables.length})` : ''}
+      </button>
+      <button type="button" className="help-btn header-secondary-btn" onClick={() => setHowOpen(true)} title="How to use and how it works">
         <HelpCircle size={13}/> How to use
       </button>
       <button type="button" className="read-only" onClick={() => { setReconnectItem(null); setConnectOpen(true) }} title="Connect or disconnect read-only database">
@@ -372,6 +378,7 @@ export default function App() {
       </button></header>
       <Chat {...{ messages, busy, send, draft, setDraft }}/></main>
     <ConnectDbModal open={connectOpen} onClose={() => { setConnectOpen(false); setReconnectItem(null) }} onConnected={handleDbConnected} currentDb={dbInfo} reconnectItem={reconnectItem} />
+    <SchemaModal open={schemaOpen} onClose={() => setSchemaOpen(false)} tables={tables} dbInfo={dbInfo} state={state} reload={reload} onOpenConnect={() => { setReconnectItem(null); setConnectOpen(true) }} />
     <HowItWorksModal open={howOpen} onClose={() => setHowOpen(false)} />
     <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} user={user} dbInfo={dbInfo} historyCount={history.length} onOpenConnect={() => { setReconnectItem(null); setConnectOpen(true) }} onClearHistory={clearHistory} onLogout={logout} />
     {error && <div role="alert" className="toast">{error}<button aria-label="Dismiss error" onClick={() => setError('')}><X size={16}/></button></div>}

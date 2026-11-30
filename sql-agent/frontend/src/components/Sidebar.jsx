@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Layers3, Plus, X, LogOut, PlugZap, MessageSquare, Trash2, History, HelpCircle, ChevronRight, ChevronDown, Database, RotateCw, Table2, KeyRound, RefreshCw, FolderTree, Minus } from 'lucide-react'
+import { Layers3, Plus, X, LogOut, PlugZap, MessageSquare, Trash2, History, HelpCircle, ChevronRight, ChevronDown, Database, RotateCw, Table2, KeyRound, RefreshCw, FolderTree, Minus, Maximize2 } from 'lucide-react'
 
 const SIDEBAR_WIDTH_KEY = 'sql-agent-sidebar-width'
 const DEFAULT_WIDTH = 265
@@ -19,7 +19,7 @@ function initials(name) {
   return parts.slice(0, 2).map(p => p[0]?.toUpperCase() || '').join('') || 'A'
 }
 
-export default function Sidebar({ open, close, newChat, busy, user, tables = [], state, reload, dbInfo, dbHistory = [], onReconnectDb, onDeleteDbHistory, onLogout, onOpenConnect, onOpenHow, onOpenProfile, history = [], activeChatId, onSelectChat, onDeleteChat }) {
+export default function Sidebar({ open, close, newChat, busy, user, tables = [], state, reload, dbInfo, dbHistory = [], onReconnectDb, onDeleteDbHistory, onLogout, onOpenConnect, onOpenSchema, onOpenHow, onOpenProfile, history = [], activeChatId, onSelectChat, onDeleteChat }) {
   const [expanded, setExpanded] = useState({})
   const [collapsedSchemas, setCollapsedSchemas] = useState({})
   const [width, setWidth] = useState(() => {
@@ -121,13 +121,20 @@ export default function Sidebar({ open, close, newChat, busy, user, tables = [],
       </div>
       <div className="schema-head">
         <span>SCHEMA{isConnected ? ` (${tables.length})` : ''}</span>
-        {isConnected ? (
-          <button type="button" className="schema-refresh" onClick={reload} disabled={busy || state === 'loading'} title="Refresh database schema" aria-label="Refresh database schema">
-            <RefreshCw size={13} className={state === 'loading' ? 'spin' : ''} />
-          </button>
-        ) : (
-          <Table2 size={14}/>
-        )}
+        <div className="schema-head-actions">
+          {onOpenSchema && (
+            <button type="button" className="schema-refresh" onClick={() => { close(); onOpenSchema() }} title="Open full database schema page" aria-label="Open full database schema">
+              <Maximize2 size={12}/>
+            </button>
+          )}
+          {isConnected ? (
+            <button type="button" className="schema-refresh" onClick={reload} disabled={busy || state === 'loading'} title="Refresh database schema" aria-label="Refresh database schema">
+              <RefreshCw size={13} className={state === 'loading' ? 'spin' : ''} />
+            </button>
+          ) : (
+            <Table2 size={14}/>
+          )}
+        </div>
       </div>
       <div className="schema-list">
         {!isConnected && <p className="history-empty">No database connected.</p>}
