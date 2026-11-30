@@ -164,6 +164,7 @@ def verify_token(token: str) -> dict:
                     users_table.c.id,
                     users_table.c.name,
                     users_table.c.email,
+                    users_table.c.created_at,
                 ).where(
                     and_(
                         users_table.c.id == user_id,
@@ -177,7 +178,7 @@ def verify_token(token: str) -> dict:
     if not row:
         raise HTTPException(401, "Session expired or invalid. Please sign in again.")
 
-    return {"id": row["id"], "name": row["name"], "email": row["email"]}
+    return {"id": row["id"], "name": row["name"], "email": row["email"], "created_at": row["created_at"]}
 
 
 def signup(name: str, email: str, password: str) -> dict:
@@ -191,17 +192,20 @@ def signup(name: str, email: str, password: str) -> dict:
         raise HTTPException(422, "Password must be at least 6 characters.")
     pw_hash = _hash_password(password)
     engine = _get_auth_engine()
+    now = int(time.time())
     try:
         with engine.begin() as conn:
             stmt = insert(users_table).values(
                 name=clean_name,
                 email=clean_email,
                 password_hash=pw_hash,
-                created_at=int(time.time()),
+                created_at=now,
             )
             res = conn.execute(stmt)
             user_id = res.inserted_primary_key[0]
-            user = {"id": user_id, "name": clean_name, "email": clean_email}
+            # Remove any orphaned saved_databases rows if this user_id belonged to a previously deleted account.
+            conn.execute(delete(saved_databases_table).where(saved_databases_table.c.user_id == user_id))
+            user = {"id": user_id, "name": clean_name, "email": clean_email, "created_at": now}
     except IntegrityError as exc:
         raise HTTPException(409, "An account with this email already exists.") from exc
     return {"token": _sign_token(user), "user": user}
@@ -218,11 +222,12 @@ def login(email: str, password: str) -> dict:
             users_table.c.name,
             users_table.c.email,
             users_table.c.password_hash,
+            users_table.c.created_at,
         ).where(users_table.c.email == clean_email)
         row = conn.execute(stmt).mappings().first()
     if not row or not _verify_password(password, row["password_hash"]):
         raise HTTPException(401, "Invalid email or password.")
-    user = {"id": row["id"], "name": row["name"], "email": row["email"]}
+    user = {"id": row["id"], "name": row["name"], "email": row["email"], "created_at": row["created_at"]}
     return {"token": _sign_token(user), "user": user}
 
 

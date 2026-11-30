@@ -232,6 +232,13 @@ class AgentTests(unittest.TestCase):
 
                 self.assertEqual(self.api.get("/api/auth/me", headers=drop_headers).status_code, 401)
 
+                # Re-signing up with the same email after dropping users must not inherit orphaned saved_databases
+                auth.save_database_history(1, "postgresql", "stale.db/neondb", db_url="postgresql+psycopg2://u@stale.db/neondb")
+                re_res = self.api.post("/api/auth/signup", json={"name": "Drop Test", "email": "drop@example.com", "password": "password123"})
+                self.assertEqual(re_res.status_code, 200)
+                self.assertEqual(auth.list_database_history(re_res.json()["user"]["id"]), [])
+                self.assertIn("created_at", re_res.json()["user"])
+
     def test_users_table_is_visible_in_schema_and_details(self):
         import sqlite3
         with tempfile.TemporaryDirectory() as tmp:

@@ -14,7 +14,7 @@ const MAX_HISTORY = 30
 
 function historyKey(user) {
   if (!user?.id || !user?.email) return ''
-  return `${HISTORY_KEY_PREFIX}${user.id}:${user.email.toLowerCase()}`
+  return `${HISTORY_KEY_PREFIX}${user.id}:${user.email.toLowerCase()}:${user.created_at || 0}`
 }
 
 function loadHistory(user) {
@@ -82,7 +82,10 @@ export default function App() {
     })
   }
 
-  function logout() {
+  function logout(clearUserHistory = false) {
+    if (clearUserHistory === true && user) {
+      try { localStorage.removeItem(historyKey(user)) } catch {}
+    }
     if (getToken()) disconnectDb().catch(() => {})
     setToken('')
     setUser(null)
@@ -107,7 +110,7 @@ export default function App() {
   logoutRef.current = logout
 
   useEffect(() => {
-    setUnauthorizedHandler(() => logoutRef.current?.())
+    setUnauthorizedHandler(() => logoutRef.current?.(true))
     return () => setUnauthorizedHandler(null)
   }, [])
 
