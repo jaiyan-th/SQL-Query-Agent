@@ -118,14 +118,16 @@ def health():
 
 @app.get("/api/ready")
 def ready():
-    if db.current_db_info().get("connected"):
+    if not config.GROQ_API_KEY:
+        raise HTTPException(503, "Model provider is not configured.")
+    info = db.current_db_info()
+    if info.get("connected"):
         try:
             with db.read_connection() as conn:
                 conn.exec_driver_sql("SELECT 1").scalar_one()
-        except (SQLAlchemyError, ValueError):
-            raise HTTPException(503, "Database unavailable.")
-    if not config.GROQ_API_KEY:
-        raise HTTPException(503, "Model provider is not configured.")
+        except (SQLAlchemyError, ValueError) as exc:
+            if info.get("dialect") == "sqlite":
+                raise HTTPException(503, "Database unavailable.") from exc
     return {"status": "ready"}
 
 
