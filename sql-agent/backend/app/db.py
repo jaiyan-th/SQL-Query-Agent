@@ -196,7 +196,7 @@ def switch_engine(address: str) -> dict:
     with _engine_lock:
         if owner:
             old = _user_engines.pop(owner, None)
-            if old:
+            if old and old["engine"] is not None:
                 disposed.append(old["engine"])
             _user_engines[owner] = {
                 "engine": candidate,
@@ -215,7 +215,8 @@ def switch_engine(address: str) -> dict:
             _last_activity = monotonic()
             _user_connected = True
     for prev in disposed:
-        prev.dispose()
+        if prev is not None:
+            prev.dispose()
     return _describe_url(clean_addr)
 
 

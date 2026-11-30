@@ -95,13 +95,13 @@ export default function Chat({ messages, busy, send, draft, setDraft }) {
   async function submit(value, items = attachments) {
     const text = value.trim()
     if ((!text && !items.length) || busy) return
+    setDraft('')
+    setAttachments([])
+    setAttachError('')
     const ok = await send(text, items)
-    if (ok) {
-      setDraft('')
-      setAttachments([])
-      setAttachError('')
-    } else {
+    if (!ok) {
       setDraft(value)
+      setAttachments(items)
     }
     requestAnimationFrame(() => input.current?.focus())
   }
