@@ -23,7 +23,7 @@ TOOLS = [
 ]
 
 
-SYSTEM_TABLES = {"users", "saved_databases"}
+SYSTEM_TABLES = {"saved_databases"}
 SYSTEM_SCHEMAS = {"information_schema", "pg_catalog", "pg_toast"}
 
 
@@ -112,7 +112,10 @@ def schema():
             cols = []
             try:
                 raw_cols = inspector.get_columns(tbl, schema=sch) if sch else inspector.get_columns(tbl)
-                cols = [{"name": c["name"], "type": str(c["type"])} for c in raw_cols]
+                cols = [
+                    {"name": c["name"], "type": str(c["type"]), "nullable": bool(c.get("nullable", True))}
+                    for c in raw_cols
+                ]
             except Exception:
                 try:
                     conn.rollback()
@@ -121,14 +124,59 @@ def schema():
                 try:
                     quoted = _quote_table_ref(conn, name)
                     with conn.exec_driver_sql(f"SELECT * FROM {quoted} LIMIT 0") as res:
-                        cols = [{"name": k, "type": "unknown"} for k in res.keys()]
+                        cols = [{"name": k, "type": "unknown", "nullable": True} for k in res.keys()]
                 except Exception:
                     try:
                         conn.rollback()
                     except Exception:
                         pass
                     cols = []
-            result.append({"name": name, "columns": cols})
+
+            pk = []
+            try:
+                pk_info = inspector.get_pk_constraint(tbl, schema=sch) if sch else inspector.get_pk_constraint(tbl)
+                pk = pk_info.get("constrained_columns", []) or []
+            except Exception:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+
+            fks = []
+            try:
+                raw_fks = inspector.get_foreign_keys(tbl, schema=sch) if sch else inspector.get_foreign_keys(tbl)
+                fks = [
+                    {
+                        "columns": k["constrained_columns"],
+                        "table": k["referred_table"],
+                        "target_columns": k["referred_columns"],
+                    }
+                    for k in raw_fks
+                ]
+            except Exception:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+
+            row_count = None
+            try:
+                quoted = _quote_table_ref(conn, name)
+                row_count = conn.exec_driver_sql(f"SELECT COUNT(*) FROM {quoted}").scalar_one()
+            except Exception:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                row_count = None
+
+            result.append({
+                "name": name,
+                "columns": cols,
+                "primary_key": pk,
+                "foreign_keys": fks,
+                "row_count": row_count,
+            })
         return result
 
 

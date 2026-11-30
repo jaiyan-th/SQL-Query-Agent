@@ -1,5 +1,5 @@
-import React from 'react'
-import { Layers3, Plus, X, LogOut, PlugZap, MessageSquare, Trash2, History, HelpCircle, ChevronRight, Database, RotateCw } from 'lucide-react'
+import React, { useState } from 'react'
+import { Layers3, Plus, X, LogOut, PlugZap, MessageSquare, Trash2, History, HelpCircle, ChevronRight, ChevronDown, Database, RotateCw, Table2, KeyRound, RefreshCw } from 'lucide-react'
 
 export function Mark() {
   return <span className="brand-mark" aria-hidden="true"><Layers3 size={23} strokeWidth={2.4}/></span>
@@ -10,7 +10,11 @@ function initials(name) {
   return parts.slice(0, 2).map(p => p[0]?.toUpperCase() || '').join('') || 'A'
 }
 
-export default function Sidebar({ open, close, newChat, busy, user, dbInfo, dbHistory = [], onReconnectDb, onDeleteDbHistory, onLogout, onOpenConnect, onOpenHow, onOpenProfile, history = [], activeChatId, onSelectChat, onDeleteChat }) {
+export default function Sidebar({ open, close, newChat, busy, user, tables = [], state, reload, dbInfo, dbHistory = [], onReconnectDb, onDeleteDbHistory, onLogout, onOpenConnect, onOpenHow, onOpenProfile, history = [], activeChatId, onSelectChat, onDeleteChat }) {
+  const [expanded, setExpanded] = useState({})
+  const toggleTable = name => setExpanded(prev => ({ ...prev, [name]: !prev[name] }))
+  const isConnected = dbInfo?.connected !== false && !!dbInfo?.dialect
+
   return <>
     {open && <button aria-label="Close sidebar" className="scrim" onClick={close}/>}
     <aside className={'rail ' + (open ? 'opened' : '')}>
@@ -51,6 +55,71 @@ export default function Sidebar({ open, close, newChat, busy, user, dbInfo, dbHi
               >
                 <Trash2 size={13}/>
               </button>
+            </div>
+          )
+        })}
+      </div>
+      <div className="schema-head">
+        <span>SCHEMA{isConnected ? ` (${tables.length})` : ''}</span>
+        {isConnected ? (
+          <button type="button" className="schema-refresh" onClick={reload} disabled={busy || state === 'loading'} title="Refresh database schema" aria-label="Refresh database schema">
+            <RefreshCw size={13} className={state === 'loading' ? 'spin' : ''} />
+          </button>
+        ) : (
+          <Table2 size={14}/>
+        )}
+      </div>
+      <div className="schema-list">
+        {!isConnected && <p className="history-empty">No database connected.</p>}
+        {isConnected && state === 'loading' && <p className="history-empty">Loading schema…</p>}
+        {isConnected && state === 'error' && (
+          <p className="history-empty">
+            Could not load schema.{' '}
+            <button type="button" className="link-inline" onClick={reload}>Retry</button>
+          </p>
+        )}
+        {isConnected && state !== 'loading' && state !== 'error' && !tables.length && (
+          <p className="history-empty">No tables found.</p>
+        )}
+        {isConnected && state !== 'loading' && tables.map(tbl => {
+          const isOpen = !!expanded[tbl.name]
+          const pkSet = new Set(tbl.primary_key || [])
+          const fkCols = new Set((tbl.foreign_keys || []).flatMap(fk => fk.columns || []))
+          const colCount = (tbl.columns || []).length
+          const metaLabel = tbl.row_count != null ? `${tbl.row_count}r · ${colCount}c` : `${colCount}c`
+          return (
+            <div key={tbl.name} className="schema-table">
+              <button
+                type="button"
+                className="schema-row"
+                onClick={() => toggleTable(tbl.name)}
+                aria-expanded={isOpen}
+                title={`${tbl.name} (${colCount} columns${tbl.row_count != null ? `, ${tbl.row_count} rows` : ''})`}
+              >
+                {isOpen ? <ChevronDown size={13}/> : <ChevronRight size={13}/>}
+                <Table2 size={13}/>
+                <span className="schema-table-name">{tbl.name}</span>
+                <small>{metaLabel}</small>
+              </button>
+              {isOpen && (
+                <ul>
+                  {(tbl.columns || []).map(col => (
+                    <li key={col.name}>
+                      <span className="schema-col-name">
+                        {pkSet.has(col.name) && <KeyRound size={10} className="schema-pk" title="Primary key" />}
+                        {col.name}
+                        {fkCols.has(col.name) && <span className="schema-badge" title="Foreign key">FK</span>}
+                      </span>
+                      <span className="schema-col-type">{col.type}</span>
+                    </li>
+                  ))}
+                  {(tbl.foreign_keys || []).map((fk, idx) => (
+                    <li key={`fk-${idx}`} className="schema-fk-note">
+                      <span>{(fk.columns || []).join(', ')} → {fk.table}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )
         })}

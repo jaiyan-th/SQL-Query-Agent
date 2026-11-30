@@ -8,6 +8,7 @@ import secrets
 import tempfile
 import time
 from pathlib import Path
+from threading import Lock
 
 from fastapi import Header, HTTPException
 from sqlalchemy import (
@@ -27,7 +28,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
 from . import config
@@ -40,6 +41,8 @@ DEFAULT_AUTH_DB_PATH = Path(tempfile.gettempdir()) / "sql_agent_auth.sqlite"
 AUTH_DB_PATH = DEFAULT_AUTH_DB_PATH
 
 _auth_engine = None
+_auth_engine_url = None
+_auth_engine_lock = Lock()
 _metadata = MetaData()
 
 users_table = Table(
@@ -65,8 +68,7 @@ saved_databases_table = Table(
 )
 
 
-def _get_auth_engine():
-    global _auth_engine
+def _resolve_auth_url() -> str:
     target_url = os.getenv("AUTH_DB_URL")
     if not target_url:
         # If test suite patched AUTH_DB_PATH, honor SQLite test database
@@ -76,18 +78,32 @@ def _get_auth_engine():
             target_url = config.DB_URL
         else:
             target_url = f"sqlite:///{Path(AUTH_DB_PATH).as_posix()}"
+    return target_url
 
-    url = make_url(target_url)
-    if url.drivername in {"postgresql", "postgres"}:
-        url = url.set(drivername="postgresql+psycopg2")
-        engine = create_engine(url, pool_pre_ping=True)
-    elif url.get_backend_name() == "sqlite":
-        engine = create_engine(url, poolclass=NullPool)
-    else:
-        engine = create_engine(url, pool_pre_ping=True)
 
-    with engine.begin() as conn:
-        _metadata.create_all(conn, checkfirst=True)
+def _get_auth_engine(ensure_tables: bool = True):
+    global _auth_engine, _auth_engine_url
+    target_url = _resolve_auth_url()
+    with _auth_engine_lock:
+        if _auth_engine is None or _auth_engine_url != target_url:
+            url = make_url(target_url)
+            if url.drivername in {"postgresql", "postgres"}:
+                url = url.set(drivername="postgresql+psycopg2")
+                engine = create_engine(url, pool_pre_ping=True)
+            elif url.get_backend_name() == "sqlite":
+                engine = create_engine(url, poolclass=NullPool)
+            else:
+                engine = create_engine(url, pool_pre_ping=True)
+            previous = _auth_engine
+            _auth_engine = engine
+            _auth_engine_url = target_url
+            if previous is not None:
+                previous.dispose()
+        engine = _auth_engine
+
+    if ensure_tables:
+        with engine.begin() as conn:
+            _metadata.create_all(conn, checkfirst=True)
     return engine
 
 
@@ -130,9 +146,33 @@ def verify_token(token: str) -> dict:
         payload = json.loads(base64.urlsafe_b64decode(padded))
         if int(payload.get("exp", 0)) < int(time.time()):
             raise ValueError("Token expired")
-        return {"id": payload["sub"], "name": payload["name"], "email": payload["email"]}
+        user_id = int(payload["sub"])
+        email = str(payload["email"]).strip().lower()
     except Exception as exc:
         raise HTTPException(401, "Session expired or invalid. Please sign in again.") from exc
+
+    try:
+        engine = _get_auth_engine(ensure_tables=False)
+        with engine.connect() as conn:
+            row = conn.execute(
+                select(
+                    users_table.c.id,
+                    users_table.c.name,
+                    users_table.c.email,
+                ).where(
+                    and_(
+                        users_table.c.id == user_id,
+                        users_table.c.email == email,
+                    )
+                )
+            ).mappings().first()
+    except SQLAlchemyError as exc:
+        raise HTTPException(401, "Session expired or invalid. Please sign in again.") from exc
+
+    if not row:
+        raise HTTPException(401, "Session expired or invalid. Please sign in again.")
+
+    return {"id": row["id"], "name": row["name"], "email": row["email"]}
 
 
 def signup(name: str, email: str, password: str) -> dict:

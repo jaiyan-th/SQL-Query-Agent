@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Menu, SquareTerminal, LockKeyhole, X, HelpCircle } from 'lucide-react'
-import { ask, deleteDbHistoryApi, disconnectDb, disconnectDbKeepalive, getDbHistory, getMe, getSchema, getToken, reconnectDbApi, reset, setToken } from './api'
+import { ask, deleteDbHistoryApi, disconnectDb, disconnectDbKeepalive, getDbHistory, getMe, getSchema, getToken, reconnectDbApi, reset, setToken, setUnauthorizedHandler } from './api'
 import AuthPage from './components/AuthPage'
 import HomePage from './components/HomePage'
 import ConnectDbModal from './components/ConnectDbModal'
@@ -75,10 +75,13 @@ export default function App() {
   }
 
   function logout() {
-    disconnectDb().catch(() => {})
+    if (getToken()) disconnectDb().catch(() => {})
     setToken('')
     setUser(null)
     setAuthView('login')
+    setConnectOpen(false)
+    setHowOpen(false)
+    setProfileOpen(false)
     setMessages([])
     setHistory([])
     setDbHistory([])
@@ -91,6 +94,32 @@ export default function App() {
     session.current = id
     setActiveChatId(id)
   }
+
+  const logoutRef = useRef(logout)
+  logoutRef.current = logout
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => logoutRef.current?.())
+    return () => setUnauthorizedHandler(null)
+  }, [])
+
+  useEffect(() => {
+    if (!user) return
+    let lastChecked = Date.now()
+    const verifySession = () => {
+      if (document.visibilityState === 'hidden') return
+      const now = Date.now()
+      if (now - lastChecked < 10_000 || !getToken()) return
+      lastChecked = now
+      getMe().catch(() => {})
+    }
+    window.addEventListener('focus', verifySession)
+    document.addEventListener('visibilitychange', verifySession)
+    return () => {
+      window.removeEventListener('focus', verifySession)
+      document.removeEventListener('visibilitychange', verifySession)
+    }
+  }, [user])
 
   async function reload() {
     setState('loading')

@@ -1,4 +1,9 @@
 const TOKEN_KEY = 'sql-agent-token'
+let unauthorizedHandler = null
+
+export const setUnauthorizedHandler = fn => {
+  unauthorizedHandler = fn
+}
 
 export const getToken = () => localStorage.getItem(TOKEN_KEY) || ''
 export const setToken = token => {
@@ -23,6 +28,10 @@ async function request(path, data, method) {
     throw new Error('Cannot reach the backend. Check that FastAPI is running.')
   }
   const body = await response.json().catch(() => null)
+  if (response.status === 401 && path !== 'auth/login' && path !== 'auth/signup') {
+    setToken('')
+    if (unauthorizedHandler) unauthorizedHandler()
+  }
   if (!response.ok || !body) {
     const err = new Error(
       typeof body?.detail === 'string'

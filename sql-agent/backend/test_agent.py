@@ -203,6 +203,66 @@ class AgentTests(unittest.TestCase):
         self.api.post("/api/reset", json={"session_id":"suite"}, headers=self.headers).raise_for_status()
         self.assertNotIn("suite", agent.sessions)
 
+    def test_deleted_user_or_users_table_invalidates_session(self):
+        res = self.api.post("/api/auth/signup", json={"name": "Temp User", "email": "temp@example.com", "password": "password123"})
+        self.assertEqual(res.status_code, 200)
+        token = res.json()["token"]
+        user_id = res.json()["user"]["id"]
+        headers = {"Authorization": f"Bearer {token}"}
+        self.assertEqual(self.api.get("/api/auth/me", headers=headers).status_code, 200)
+
+        engine = auth._get_auth_engine(ensure_tables=False)
+        with engine.begin() as conn:
+            conn.execute(auth.users_table.delete().where(auth.users_table.c.id == user_id))
+
+        self.assertEqual(self.api.get("/api/auth/me", headers=headers).status_code, 401)
+        self.assertEqual(self.api.get("/api/schema", headers=headers).status_code, 401)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            isolated_auth = Path(tmp) / "isolated_auth.sqlite"
+            with patch.object(auth, "AUTH_DB_PATH", isolated_auth):
+                s_res = self.api.post("/api/auth/signup", json={"name": "Drop Test", "email": "drop@example.com", "password": "password123"})
+                self.assertEqual(s_res.status_code, 200)
+                drop_headers = {"Authorization": f"Bearer {s_res.json()['token']}"}
+                self.assertEqual(self.api.get("/api/auth/me", headers=drop_headers).status_code, 200)
+
+                iso_engine = auth._get_auth_engine(ensure_tables=False)
+                with iso_engine.begin() as conn:
+                    conn.exec_driver_sql("DROP TABLE users")
+
+                self.assertEqual(self.api.get("/api/auth/me", headers=drop_headers).status_code, 401)
+
+    def test_users_table_is_visible_in_schema_and_details(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "app.sqlite"
+            con = sqlite3.connect(db_path)
+            con.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL, password_hash TEXT NOT NULL)")
+            con.execute("INSERT INTO users (email, password_hash) VALUES ('a@example.com', 'hash123')")
+            con.execute("CREATE TABLE saved_databases (id INTEGER PRIMARY KEY, db_url TEXT)")
+            con.commit()
+            con.close()
+
+            test_engine = db.make_engine("sqlite:///" + db_path.as_posix())
+            try:
+                with patch.object(db, "engine", test_engine):
+                    res = self.api.get("/api/schema", headers=self.headers)
+                    self.assertEqual(res.status_code, 200)
+                    tables = res.json()["tables"]
+                    names = [t["name"] for t in tables]
+                    self.assertIn("users", names)
+                    self.assertNotIn("saved_databases", names)
+                    users_meta = next(t for t in tables if t["name"] == "users")
+                    self.assertEqual(users_meta["row_count"], 1)
+                    self.assertEqual(users_meta["primary_key"], ["id"])
+                    self.assertEqual([c["name"] for c in users_meta["columns"]], ["id", "email", "password_hash"])
+                    self.assertEqual(dispatch("list_tables", {})["tables"], ["users"])
+                    self.assertEqual(dispatch("run_sql", {"query": "SELECT email FROM users"})["rows"], [["a@example.com"]])
+                    with self.assertRaises(ValueError):
+                        validate("SELECT * FROM saved_databases", "sqlite")
+            finally:
+                test_engine.dispose()
+
 
 if __name__ == "__main__":
     unittest.main()
