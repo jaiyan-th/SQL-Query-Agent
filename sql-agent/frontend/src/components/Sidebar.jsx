@@ -1,5 +1,14 @@
-import React, { useState } from 'react'
-import { Layers3, Plus, X, LogOut, PlugZap, MessageSquare, Trash2, History, HelpCircle, ChevronRight, ChevronDown, Database, RotateCw, Table2, KeyRound, RefreshCw } from 'lucide-react'
+import React, { useEffect, useState } from 'react'
+import { Layers3, Plus, X, LogOut, PlugZap, MessageSquare, Trash2, History, HelpCircle, ChevronRight, ChevronDown, Database, RotateCw, Table2, KeyRound, RefreshCw, FolderTree, Minus } from 'lucide-react'
+
+const SIDEBAR_WIDTH_KEY = 'sql-agent-sidebar-width'
+const DEFAULT_WIDTH = 265
+const MIN_WIDTH = 220
+const MAX_WIDTH = 520
+
+function clampWidth(w) {
+  return Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, w))
+}
 
 export function Mark() {
   return <span className="brand-mark" aria-hidden="true"><Layers3 size={23} strokeWidth={2.4}/></span>
@@ -12,13 +21,64 @@ function initials(name) {
 
 export default function Sidebar({ open, close, newChat, busy, user, tables = [], state, reload, dbInfo, dbHistory = [], onReconnectDb, onDeleteDbHistory, onLogout, onOpenConnect, onOpenHow, onOpenProfile, history = [], activeChatId, onSelectChat, onDeleteChat }) {
   const [expanded, setExpanded] = useState({})
+  const [collapsedSchemas, setCollapsedSchemas] = useState({})
+  const [width, setWidth] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY))
+      return Number.isFinite(saved) && saved >= MIN_WIDTH ? clampWidth(saved) : DEFAULT_WIDTH
+    } catch {
+      return DEFAULT_WIDTH
+    }
+  })
+
+  useEffect(() => {
+    try { localStorage.setItem(SIDEBAR_WIDTH_KEY, String(width)) } catch {}
+  }, [width])
+
+  const startResize = e => {
+    e.preventDefault()
+    const startX = e.clientX
+    const startWidth = width
+    const onMove = ev => setWidth(clampWidth(startWidth + (ev.clientX - startX)))
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
+
   const toggleTable = name => setExpanded(prev => ({ ...prev, [name]: !prev[name] }))
+  const toggleSchema = schemaName => setCollapsedSchemas(prev => ({ ...prev, [schemaName]: !prev[schemaName] }))
   const isConnected = dbInfo?.connected !== false && !!dbInfo?.dialect
+
+  const defaultSchemaLabel = dbInfo?.dialect === 'postgresql' ? 'public' : (dbInfo?.label || 'tables')
+  const schemaGroups = []
+  const groupMap = new Map()
+  for (const tbl of tables) {
+    const dotIdx = tbl.name.indexOf('.')
+    const schemaName = dotIdx > 0 ? tbl.name.slice(0, dotIdx) : defaultSchemaLabel
+    const shortName = dotIdx > 0 ? tbl.name.slice(dotIdx + 1) : tbl.name
+    if (!groupMap.has(schemaName)) {
+      const group = { schemaName, tables: [] }
+      groupMap.set(schemaName, group)
+      schemaGroups.push(group)
+    }
+    groupMap.get(schemaName).tables.push({ ...tbl, shortName })
+  }
 
   return <>
     {open && <button aria-label="Close sidebar" className="scrim" onClick={close}/>}
-    <aside className={'rail ' + (open ? 'opened' : '')}>
-      <div className="brand"><Mark/><span>SQL Query Agent</span><button onClick={close} className="mobile icon" aria-label="Close sidebar"><X/></button></div>
+    <aside className={'rail ' + (open ? 'opened' : '')} style={{ '--rail-width': `${width}px` }}>
+      <div className="brand">
+        <Mark/>
+        <span>SQL Query Agent</span>
+        <div className="rail-size-controls" title="Adjust sidebar width">
+          <button type="button" onClick={() => setWidth(w => clampWidth(w - 30))} disabled={width <= MIN_WIDTH} aria-label="Decrease sidebar width" title="Reduce sidebar width"><Minus size={12}/></button>
+          <button type="button" onClick={() => setWidth(w => clampWidth(w + 30))} disabled={width >= MAX_WIDTH} aria-label="Increase sidebar width" title="Increase sidebar width"><Plus size={12}/></button>
+        </div>
+        <button onClick={close} className="mobile icon" aria-label="Close sidebar"><X/></button>
+      </div>
       <div className="rail-actions">
         <button className="new-chat" disabled={busy} onClick={newChat}><Plus size={17}/> New chat</button>
         <button className="connect-db-btn" disabled={busy} onClick={onOpenConnect}><PlugZap size={16}/> Connect database</button>
@@ -81,45 +141,63 @@ export default function Sidebar({ open, close, newChat, busy, user, tables = [],
         {isConnected && state !== 'loading' && state !== 'error' && !tables.length && (
           <p className="history-empty">No tables found.</p>
         )}
-        {isConnected && state !== 'loading' && tables.map(tbl => {
-          const isOpen = !!expanded[tbl.name]
-          const pkSet = new Set(tbl.primary_key || [])
-          const fkCols = new Set((tbl.foreign_keys || []).flatMap(fk => fk.columns || []))
-          const colCount = (tbl.columns || []).length
-          const metaLabel = tbl.row_count != null ? `${tbl.row_count}r · ${colCount}c` : `${colCount}c`
+        {isConnected && state !== 'loading' && schemaGroups.map(group => {
+          const isGroupOpen = !collapsedSchemas[group.schemaName]
           return (
-            <div key={tbl.name} className="schema-table">
+            <div key={group.schemaName} className="schema-group">
               <button
                 type="button"
-                className="schema-row"
-                onClick={() => toggleTable(tbl.name)}
-                aria-expanded={isOpen}
-                title={`${tbl.name} (${colCount} columns${tbl.row_count != null ? `, ${tbl.row_count} rows` : ''})`}
+                className="schema-group-head"
+                onClick={() => toggleSchema(group.schemaName)}
+                aria-expanded={isGroupOpen}
               >
-                {isOpen ? <ChevronDown size={13}/> : <ChevronRight size={13}/>}
-                <Table2 size={13}/>
-                <span className="schema-table-name">{tbl.name}</span>
-                <small>{metaLabel}</small>
+                {isGroupOpen ? <ChevronDown size={12}/> : <ChevronRight size={12}/>}
+                <FolderTree size={12}/>
+                <span>{group.schemaName}</span>
+                <small>{group.tables.length}</small>
               </button>
-              {isOpen && (
-                <ul>
-                  {(tbl.columns || []).map(col => (
-                    <li key={col.name}>
-                      <span className="schema-col-name">
-                        {pkSet.has(col.name) && <KeyRound size={10} className="schema-pk" title="Primary key" />}
-                        {col.name}
-                        {fkCols.has(col.name) && <span className="schema-badge" title="Foreign key">FK</span>}
-                      </span>
-                      <span className="schema-col-type">{col.type}</span>
-                    </li>
-                  ))}
-                  {(tbl.foreign_keys || []).map((fk, idx) => (
-                    <li key={`fk-${idx}`} className="schema-fk-note">
-                      <span>{(fk.columns || []).join(', ')} → {fk.table}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              {isGroupOpen && group.tables.map(tbl => {
+                const isOpen = !!expanded[tbl.name]
+                const pkSet = new Set(tbl.primary_key || [])
+                const fkCols = new Set((tbl.foreign_keys || []).flatMap(fk => fk.columns || []))
+                const colCount = (tbl.columns || []).length
+                const metaLabel = tbl.row_count != null ? `${tbl.row_count}r · ${colCount}c` : `${colCount}c`
+                return (
+                  <div key={tbl.name} className="schema-table">
+                    <button
+                      type="button"
+                      className="schema-row"
+                      onClick={() => toggleTable(tbl.name)}
+                      aria-expanded={isOpen}
+                      title={`${tbl.name} (${colCount} columns${tbl.row_count != null ? `, ${tbl.row_count} rows` : ''})`}
+                    >
+                      {isOpen ? <ChevronDown size={13}/> : <ChevronRight size={13}/>}
+                      <Table2 size={13}/>
+                      <span className="schema-table-name">{tbl.shortName}</span>
+                      <small>{metaLabel}</small>
+                    </button>
+                    {isOpen && (
+                      <ul>
+                        {(tbl.columns || []).map(col => (
+                          <li key={col.name}>
+                            <span className="schema-col-name">
+                              {pkSet.has(col.name) && <KeyRound size={10} className="schema-pk" title="Primary key" />}
+                              {col.name}
+                              {fkCols.has(col.name) && <span className="schema-badge" title="Foreign key">FK</span>}
+                            </span>
+                            <span className="schema-col-type">{col.type}</span>
+                          </li>
+                        ))}
+                        {(tbl.foreign_keys || []).map((fk, idx) => (
+                          <li key={`fk-${idx}`} className="schema-fk-note">
+                            <span>{(fk.columns || []).join(', ')} → {fk.table}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )
+              })}
             </div>
           )
         })}
@@ -152,6 +230,15 @@ export default function Sidebar({ open, close, newChat, busy, user, tables = [],
           <LogOut size={16}/>
         </button>
       </div>
+      <div
+        className="rail-resizer"
+        onMouseDown={startResize}
+        onDoubleClick={() => setWidth(DEFAULT_WIDTH)}
+        title="Drag to resize sidebar (double-click to reset)"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize sidebar"
+      />
     </aside>
   </>
 }
