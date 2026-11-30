@@ -93,6 +93,7 @@ def signup(request: SignupRequest):
     except HTTPException:
         raise
     except SQLAlchemyError as exc:
+        print(f"Signup DB error: {type(exc).__name__}: {str(exc).splitlines()[0][:200]}", flush=True)
         raise HTTPException(503, "Database unavailable. Please try again shortly.") from exc
 
 
@@ -103,6 +104,7 @@ def login(request: LoginRequest):
     except HTTPException:
         raise
     except SQLAlchemyError as exc:
+        print(f"Login DB error: {type(exc).__name__}: {str(exc).splitlines()[0][:200]}", flush=True)
         raise HTTPException(503, "Database unavailable. Please try again shortly.") from exc
 
 

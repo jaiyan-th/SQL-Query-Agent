@@ -45,6 +45,7 @@ AUTH_DB_PATH = DEFAULT_AUTH_DB_PATH
 _auth_engine = None
 _auth_engine_url = None
 _auth_engine_lock = Lock()
+_migrated_auth_urls: set[str] = set()
 _metadata = MetaData()
 
 users_table = Table(
@@ -107,25 +108,31 @@ def _get_auth_engine(ensure_tables: bool = True):
     if ensure_tables:
         with engine.begin() as conn:
             _metadata.create_all(conn, checkfirst=True)
-            inspector = inspect(conn)
-            cols = {c["name"] for c in inspector.get_columns("saved_databases")}
-            if "password_hash" not in cols:
-                conn.exec_driver_sql("ALTER TABLE saved_databases ADD COLUMN password_hash VARCHAR(256) NOT NULL DEFAULT ''")
-            if conn.dialect.name == "postgresql":
-                conn.exec_driver_sql("DELETE FROM saved_databases WHERE user_id NOT IN (SELECT id FROM users)")
-                fks = inspector.get_foreign_keys("saved_databases")
-                has_cascade = any(
-                    fk.get("referred_table") == "users" and fk.get("options", {}).get("ondelete", "").upper() == "CASCADE"
-                    for fk in fks
-                )
-                if not has_cascade:
-                    for fk in fks:
-                        if fk.get("referred_table") == "users" and fk.get("name"):
-                            conn.exec_driver_sql(f'ALTER TABLE saved_databases DROP CONSTRAINT IF EXISTS "{fk["name"]}"')
-                    conn.exec_driver_sql(
-                        "ALTER TABLE saved_databases ADD CONSTRAINT fk_saved_databases_user_id "
-                        "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE"
-                    )
+            if target_url not in _migrated_auth_urls:
+                inspector = inspect(conn)
+                cols = {c["name"] for c in inspector.get_columns("saved_databases")}
+                if "password_hash" not in cols:
+                    conn.exec_driver_sql("ALTER TABLE saved_databases ADD COLUMN password_hash VARCHAR(256) NOT NULL DEFAULT ''")
+                if conn.dialect.name == "postgresql":
+                    try:
+                        conn.exec_driver_sql("DELETE FROM saved_databases WHERE user_id NOT IN (SELECT id FROM users)")
+                        fks = inspector.get_foreign_keys("saved_databases")
+                        has_cascade = any(
+                            fk.get("referred_table") == "users"
+                            and ((fk.get("options") or {}).get("ondelete") or "").upper() == "CASCADE"
+                            for fk in fks
+                        )
+                        if not has_cascade:
+                            for fk in fks:
+                                if fk.get("referred_table") == "users" and fk.get("name"):
+                                    conn.exec_driver_sql(f'ALTER TABLE saved_databases DROP CONSTRAINT IF EXISTS "{fk["name"]}"')
+                            conn.exec_driver_sql(
+                                "ALTER TABLE saved_databases ADD CONSTRAINT fk_saved_databases_user_id "
+                                "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE"
+                            )
+                    except SQLAlchemyError as exc:
+                        print(f"Auth FK migration skipped: {type(exc).__name__}", flush=True)
+                _migrated_auth_urls.add(target_url)
     return engine
 
 
