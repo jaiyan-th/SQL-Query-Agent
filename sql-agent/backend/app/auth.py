@@ -269,11 +269,11 @@ def _encrypt_text(plaintext: str) -> str:
     return f"enc:v1:{blob}"
 
 
-def _decrypt_text(stored: str) -> str:
+def _decrypt_text(stored: str, sanitize: bool = False) -> str:
     if not stored:
         return ""
     if not stored.startswith("enc:v1:"):
-        return sanitize_db_url(stored)
+        return sanitize_db_url(stored) if sanitize else stored
     try:
         blob = stored[len("enc:v1:"):]
         raw = base64.urlsafe_b64decode(blob + "=" * (-len(blob) % 4))
@@ -285,7 +285,7 @@ def _decrypt_text(stored: str) -> str:
             return ""
         stream = _derive_stream(enc_key, nonce, len(cipher))
         plain = bytes(a ^ b for a, b in zip(cipher, stream)).decode("utf-8")
-        return sanitize_db_url(plain)
+        return sanitize_db_url(plain) if sanitize else plain
     except Exception:
         return ""
 
@@ -301,8 +301,8 @@ def save_database_history(
     engine = _get_auth_engine()
     now = int(time.time())
     default_flag = 1 if is_default else 0
-    sanitized = "" if is_default else sanitize_db_url(db_url)
-    stored_url = _encrypt_text(sanitized) if sanitized else ""
+    clean_url = "" if is_default else (db_url or "").strip()
+    stored_url = _encrypt_text(clean_url) if clean_url else ""
     pw_hash = _hash_password(db_password) if (db_password and not is_default) else None
     with engine.begin() as conn:
         existing = conn.execute(
@@ -370,7 +370,7 @@ def list_database_history(user_id: int, limit: int = 10) -> list[dict]:
                 "id": r["id"],
                 "dialect": dialect,
                 "label": r["label"],
-                "db_url": "" if is_def else _decrypt_text(r["db_url"]),
+                "db_url": "" if is_def else _decrypt_text(r["db_url"], sanitize=True),
                 "is_default": is_def,
                 "requires_password": (not is_def) and dialect in {"postgresql", "mysql"},
                 "last_connected_at": r["last_connected_at"],

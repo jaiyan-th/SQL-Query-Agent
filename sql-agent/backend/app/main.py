@@ -78,7 +78,10 @@ def _apply_db_password(raw_url: str, password: str | None) -> str:
     if url.get_backend_name() in {"postgresql", "mysql"}:
         if not password or password == "PASSWORD":
             raise ValueError("Enter your database password to connect.")
-        url = url.set(password=password)
+        # If URL already contains a real DB password (e.g. Neon/Supabase full URI), keep it for DB auth;
+        # otherwise inject the entered password as the DB password.
+        if not url.password or url.password == "PASSWORD":
+            url = url.set(password=password)
         return url.render_as_string(hide_password=False)
     return clean
 

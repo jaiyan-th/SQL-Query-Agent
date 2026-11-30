@@ -305,9 +305,11 @@ class AgentTests(unittest.TestCase):
             _apply_db_password("postgresql+psycopg2://reader:embedded@db.example.com:5432/neondb", None)
         with self.assertRaises(ValueError):
             _apply_db_password("postgresql+psycopg2://reader:PASSWORD@db.example.com:5432/neondb", "")
-        injected = _apply_db_password("postgresql+psycopg2://reader:old@db.example.com:5432/neondb", "secret-pw")
+        injected = _apply_db_password("postgresql+psycopg2://reader@db.example.com:5432/neondb", "secret-pw")
         self.assertIn(":secret-pw@", injected)
-        self.assertNotIn(":old@", injected)
+        preserved = _apply_db_password("postgresql+psycopg2://reader:real-db-pw@db.example.com:5432/neondb", "user-pin")
+        self.assertIn(":real-db-pw@", preserved)
+        self.assertNotIn(":user-pin@", preserved)
         sanitized = auth.sanitize_db_url(injected)
         self.assertNotIn("secret-pw", sanitized)
         enc = auth._encrypt_text(sanitized)
