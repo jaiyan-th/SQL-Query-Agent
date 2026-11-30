@@ -228,10 +228,69 @@ def require_user(authorization: str | None = Header(default=None)) -> dict:
     return verify_token(token)
 
 
+def sanitize_db_url(db_url: str) -> str:
+    clean = (db_url or "").strip()
+    if not clean:
+        return ""
+    try:
+        url = make_url(clean)
+        if url.get_backend_name() == "sqlite":
+            return clean
+        return url.set(password=None).render_as_string(hide_password=False)
+    except Exception:
+        return ""
+
+
+def _derive_stream(key: bytes, nonce: bytes, length: int) -> bytes:
+    out = bytearray()
+    counter = 0
+    while len(out) < length:
+        out.extend(hmac.new(key, nonce + counter.to_bytes(4, "big"), hashlib.sha256).digest())
+        counter += 1
+    return bytes(out[:length])
+
+
+def _encrypt_text(plaintext: str) -> str:
+    if not plaintext:
+        return ""
+    enc_key = hashlib.sha256(b"db-url-enc:" + _SECRET).digest()
+    mac_key = hashlib.sha256(b"db-url-mac:" + _SECRET).digest()
+    nonce = secrets.token_bytes(16)
+    raw = plaintext.encode("utf-8")
+    stream = _derive_stream(enc_key, nonce, len(raw))
+    cipher = bytes(a ^ b for a, b in zip(raw, stream))
+    tag = hmac.new(mac_key, nonce + cipher, hashlib.sha256).digest()
+    blob = base64.urlsafe_b64encode(nonce + tag + cipher).decode().rstrip("=")
+    return f"enc:v1:{blob}"
+
+
+def _decrypt_text(stored: str) -> str:
+    if not stored:
+        return ""
+    if not stored.startswith("enc:v1:"):
+        return sanitize_db_url(stored)
+    try:
+        blob = stored[len("enc:v1:"):]
+        raw = base64.urlsafe_b64decode(blob + "=" * (-len(blob) % 4))
+        nonce, tag, cipher = raw[:16], raw[16:48], raw[48:]
+        enc_key = hashlib.sha256(b"db-url-enc:" + _SECRET).digest()
+        mac_key = hashlib.sha256(b"db-url-mac:" + _SECRET).digest()
+        expected = hmac.new(mac_key, nonce + cipher, hashlib.sha256).digest()
+        if not hmac.compare_digest(tag, expected):
+            return ""
+        stream = _derive_stream(enc_key, nonce, len(cipher))
+        plain = bytes(a ^ b for a, b in zip(cipher, stream)).decode("utf-8")
+        return sanitize_db_url(plain)
+    except Exception:
+        return ""
+
+
 def save_database_history(user_id: int, dialect: str, label: str, db_url: str = "", is_default: bool = False) -> None:
     engine = _get_auth_engine()
     now = int(time.time())
     default_flag = 1 if is_default else 0
+    sanitized = "" if is_default else sanitize_db_url(db_url)
+    stored_url = _encrypt_text(sanitized) if sanitized else ""
     with engine.begin() as conn:
         existing = conn.execute(
             select(saved_databases_table.c.id).where(
@@ -247,7 +306,7 @@ def save_database_history(user_id: int, dialect: str, label: str, db_url: str = 
             conn.execute(
                 update(saved_databases_table)
                 .where(saved_databases_table.c.id == existing[0])
-                .values(db_url=db_url or "", last_connected_at=now)
+                .values(db_url=stored_url, last_connected_at=now)
             )
         else:
             conn.execute(
@@ -255,7 +314,7 @@ def save_database_history(user_id: int, dialect: str, label: str, db_url: str = 
                     user_id=user_id,
                     dialect=dialect,
                     label=label,
-                    db_url=db_url or "",
+                    db_url=stored_url,
                     is_default=default_flag,
                     last_connected_at=now,
                 )
@@ -270,6 +329,7 @@ def list_database_history(user_id: int, limit: int = 10) -> list[dict]:
                 saved_databases_table.c.id,
                 saved_databases_table.c.dialect,
                 saved_databases_table.c.label,
+                saved_databases_table.c.db_url,
                 saved_databases_table.c.is_default,
                 saved_databases_table.c.last_connected_at,
             )
@@ -277,16 +337,22 @@ def list_database_history(user_id: int, limit: int = 10) -> list[dict]:
             .order_by(desc(saved_databases_table.c.last_connected_at))
             .limit(limit)
         ).mappings().all()
-    return [
-        {
-            "id": r["id"],
-            "dialect": r["dialect"],
-            "label": r["label"],
-            "is_default": bool(r["is_default"]),
-            "last_connected_at": r["last_connected_at"],
-        }
-        for r in rows
-    ]
+    items = []
+    for r in rows:
+        is_def = bool(r["is_default"])
+        dialect = r["dialect"]
+        items.append(
+            {
+                "id": r["id"],
+                "dialect": dialect,
+                "label": r["label"],
+                "db_url": "" if is_def else _decrypt_text(r["db_url"]),
+                "is_default": is_def,
+                "requires_password": (not is_def) and dialect in {"postgresql", "mysql"},
+                "last_connected_at": r["last_connected_at"],
+            }
+        )
+    return items
 
 
 def get_saved_database(user_id: int, item_id: int) -> dict | None:
@@ -306,7 +372,17 @@ def get_saved_database(user_id: int, item_id: int) -> dict | None:
                 )
             )
         ).mappings().first()
-    return dict(row) if row else None
+    if not row:
+        return None
+    is_def = bool(row["is_default"])
+    return {
+        "id": row["id"],
+        "dialect": row["dialect"],
+        "label": row["label"],
+        "db_url": "" if is_def else _decrypt_text(row["db_url"]),
+        "is_default": is_def,
+        "requires_password": (not is_def) and row["dialect"] in {"postgresql", "mysql"},
+    }
 
 
 def delete_database_history(user_id: int, item_id: int) -> None:

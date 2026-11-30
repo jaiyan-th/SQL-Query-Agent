@@ -4,6 +4,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import agent, auth, config, db, tools
@@ -58,6 +59,11 @@ class Question(Session):
 
 class DbConnectRequest(BaseModel):
     db_url: str = Field(min_length=5, max_length=2000)
+    password: str | None = Field(default=None, max_length=512)
+
+
+class DbReconnectRequest(BaseModel):
+    password: str | None = Field(default=None, max_length=512)
 
 
 class DbUploadRequest(BaseModel):
@@ -65,14 +71,36 @@ class DbUploadRequest(BaseModel):
     data_base64: str = Field(min_length=1)
 
 
+def _apply_db_password(raw_url: str, password: str | None) -> str:
+    clean = (raw_url or "").strip()
+    url = make_url(clean)
+    if url.get_backend_name() in {"postgresql", "mysql"}:
+        if password is not None and password != "":
+            url = url.set(password=password)
+        if not url.password or url.password == "PASSWORD":
+            raise ValueError("Enter the database password to connect.")
+        return url.render_as_string(hide_password=False)
+    return clean
+
+
 @app.post("/api/auth/signup")
 def signup(request: SignupRequest):
-    return auth.signup(request.name, request.email, request.password)
+    try:
+        return auth.signup(request.name, request.email, request.password)
+    except HTTPException:
+        raise
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "Database unavailable. Please try again shortly.") from exc
 
 
 @app.post("/api/auth/login")
 def login(request: LoginRequest):
-    return auth.login(request.email, request.password)
+    try:
+        return auth.login(request.email, request.password)
+    except HTTPException:
+        raise
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "Database unavailable. Please try again shortly.") from exc
 
 
 @app.get("/api/auth/me")
@@ -99,68 +127,76 @@ def ready():
 
 
 @app.get("/api/schema")
-def get_schema(_user: dict = Depends(auth.require_user)):
-    info = db.current_db_info()
-    if not info.get("connected"):
-        return {"tables": [], "db": info}
-    try:
-        return {"tables": tools.schema(), "db": info}
-    except SQLAlchemyError:
-        raise HTTPException(503, "Database unavailable. Check DB_URL or run the SQLite seed script.")
+def get_schema(user: dict = Depends(auth.require_user)):
+    with db.user_context(user["email"]):
+        info = db.current_db_info()
+        if not info.get("connected"):
+            return {"tables": [], "db": info}
+        try:
+            return {"tables": tools.schema(), "db": info}
+        except SQLAlchemyError:
+            raise HTTPException(503, "Database unavailable. Check DB_URL or run the SQLite seed script.")
 
 
 @app.get("/api/db")
-def get_db_info(_user: dict = Depends(auth.require_user)):
-    return {"db": db.current_db_info()}
+def get_db_info(user: dict = Depends(auth.require_user)):
+    with db.user_context(user["email"]):
+        return {"db": db.current_db_info()}
 
 
 @app.post("/api/db/connect")
 def connect_db(request: DbConnectRequest, user: dict = Depends(auth.require_user)):
-    try:
-        info = db.switch_engine(request.db_url)
-        tables = tools.schema()
-        auth.save_database_history(user["id"], info["dialect"], info["label"], db_url=request.db_url.strip(), is_default=False)
-        return {"status": "connected", "db": info, "tables": tables, "history": auth.list_database_history(user["id"])}
-    except ValueError as exc:
-        raise HTTPException(422, str(exc))
-    except SQLAlchemyError as exc:
-        raise HTTPException(400, f"Could not connect to database: {str(exc).splitlines()[0][:200]}")
-    except Exception as exc:
-        raise HTTPException(400, f"Could not connect to database: {str(exc).splitlines()[0][:200]}")
+    with db.user_context(user["email"]):
+        try:
+            target_url = _apply_db_password(request.db_url, request.password)
+            info = db.switch_engine(target_url)
+            full_info = {**info, "connected": True}
+            tables = tools.schema()
+            auth.save_database_history(user["id"], full_info["dialect"], full_info["label"], db_url=target_url, is_default=False)
+            return {"status": "connected", "db": full_info, "tables": tables, "history": auth.list_database_history(user["id"])}
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+        except SQLAlchemyError as exc:
+            raise HTTPException(400, f"Could not connect to database: {str(exc).splitlines()[0][:200]}")
+        except Exception as exc:
+            raise HTTPException(400, f"Could not connect to database: {str(exc).splitlines()[0][:200]}")
 
 
 @app.post("/api/db/upload")
 def upload_db(request: DbUploadRequest, user: dict = Depends(auth.require_user)):
-    try:
-        info = db.save_uploaded_sqlite(request.filename, request.data_base64)
-        full_info = {**info, "connected": True}
-        tables = tools.schema()
-        auth.save_database_history(user["id"], full_info["dialect"], full_info["label"], db_url=db.get_current_url(), is_default=False)
-        return {"status": "connected", "db": full_info, "tables": tables, "history": auth.list_database_history(user["id"])}
-    except ValueError as exc:
-        raise HTTPException(422, str(exc))
-    except SQLAlchemyError as exc:
-        raise HTTPException(400, f"Could not open SQLite database: {str(exc).splitlines()[0][:200]}")
-    except Exception as exc:
-        raise HTTPException(400, f"Could not open SQLite database: {str(exc).splitlines()[0][:200]}")
+    with db.user_context(user["email"]):
+        try:
+            info = db.save_uploaded_sqlite(request.filename, request.data_base64)
+            full_info = {**info, "connected": True}
+            tables = tools.schema()
+            auth.save_database_history(user["id"], full_info["dialect"], full_info["label"], db_url=db.get_current_url(), is_default=False)
+            return {"status": "connected", "db": full_info, "tables": tables, "history": auth.list_database_history(user["id"])}
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+        except SQLAlchemyError as exc:
+            raise HTTPException(400, f"Could not open SQLite database: {str(exc).splitlines()[0][:200]}")
+        except Exception as exc:
+            raise HTTPException(400, f"Could not open SQLite database: {str(exc).splitlines()[0][:200]}")
 
 
 @app.post("/api/db/reset")
 def reset_db(user: dict = Depends(auth.require_user)):
-    try:
-        info = db.switch_engine(config.DB_URL)
-        full_info = {**info, "connected": True}
-        tables = tools.schema()
-        auth.save_database_history(user["id"], full_info["dialect"], full_info["label"], db_url="", is_default=True)
-        return {"status": "connected", "db": full_info, "tables": tables, "history": auth.list_database_history(user["id"])}
-    except Exception as exc:
-        raise HTTPException(500, f"Could not restore default database: {str(exc).splitlines()[0][:200]}")
+    with db.user_context(user["email"]):
+        try:
+            info = db.switch_engine(config.DB_URL)
+            full_info = {**info, "connected": True}
+            tables = tools.schema()
+            auth.save_database_history(user["id"], full_info["dialect"], full_info["label"], db_url="", is_default=True)
+            return {"status": "connected", "db": full_info, "tables": tables, "history": auth.list_database_history(user["id"])}
+        except Exception as exc:
+            raise HTTPException(500, f"Could not restore default database: {str(exc).splitlines()[0][:200]}")
 
 
 @app.post("/api/db/disconnect")
-def disconnect_db(_user: dict = Depends(auth.require_user)):
-    info = db.disconnect_engine()
-    return {"status": "disconnected", "db": info, "tables": []}
+def disconnect_db(user: dict = Depends(auth.require_user)):
+    with db.user_context(user["email"]):
+        info = db.disconnect_engine()
+        return {"status": "disconnected", "db": info, "tables": []}
 
 
 @app.get("/api/db/history")
@@ -169,21 +205,25 @@ def get_db_history(user: dict = Depends(auth.require_user)):
 
 
 @app.post("/api/db/reconnect/{item_id}")
-def reconnect_saved_db(item_id: int, user: dict = Depends(auth.require_user)):
+def reconnect_saved_db(item_id: int, request: DbReconnectRequest | None = None, user: dict = Depends(auth.require_user)):
     saved = auth.get_saved_database(user["id"], item_id)
     if not saved:
         raise HTTPException(404, "Saved database not found.")
-    try:
-        target_url = config.DB_URL if saved["is_default"] else saved["db_url"]
-        info = db.switch_engine(target_url)
-        full_info = {**info, "connected": True}
-        tables = tools.schema()
-        auth.save_database_history(user["id"], full_info["dialect"], full_info["label"], db_url=saved["db_url"], is_default=bool(saved["is_default"]))
-        return {"status": "connected", "db": full_info, "tables": tables, "history": auth.list_database_history(user["id"])}
-    except ValueError as exc:
-        raise HTTPException(422, str(exc))
-    except Exception as exc:
-        raise HTTPException(400, f"Could not reconnect database: {str(exc).splitlines()[0][:200]}")
+    with db.user_context(user["email"]):
+        try:
+            if saved["is_default"]:
+                target_url = config.DB_URL
+            else:
+                target_url = _apply_db_password(saved["db_url"], request.password if request else None)
+            info = db.switch_engine(target_url)
+            full_info = {**info, "connected": True}
+            tables = tools.schema()
+            auth.save_database_history(user["id"], full_info["dialect"], full_info["label"], db_url=saved["db_url"], is_default=bool(saved["is_default"]))
+            return {"status": "connected", "db": full_info, "tables": tables, "history": auth.list_database_history(user["id"])}
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+        except Exception as exc:
+            raise HTTPException(400, f"Could not reconnect database: {str(exc).splitlines()[0][:200]}")
 
 
 @app.post("/api/db/history/{item_id}/delete")
@@ -202,7 +242,8 @@ def chat(request: Question, user: dict = Depends(auth.require_user)):
         raise HTTPException(429, "The workspace is busy. Try again shortly.", headers={"Retry-After": "3"})
     scoped_session = f"{user['id']}:{user['email']}:{request.session_id}"
     try:
-        return agent.chat(scoped_session, message, attachments)
+        with db.user_context(user["email"]):
+            return agent.chat(scoped_session, message, attachments)
     except agent.AgentError as exc:
         raise HTTPException(exc.code, str(exc))
     except ValueError as exc:

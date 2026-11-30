@@ -1,7 +1,9 @@
 import base64
 import sqlite3
 import tempfile
+from collections import OrderedDict
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from threading import Lock
 from time import monotonic
@@ -15,8 +17,11 @@ from .config import BASE, DB_URL, TIMEOUT_SECONDS
 _engine_lock = Lock()
 MAX_SQLITE_BYTES = 25 * 1024 * 1024
 IDLE_DISCONNECT_SECONDS = 30 * 60
+MAX_USER_ENGINES = 64
 _last_activity = monotonic()
 _user_connected = False
+_active_owner: ContextVar[str | None] = ContextVar("db_active_owner", default=None)
+_user_engines: OrderedDict[str, dict] = OrderedDict()
 
 
 def make_engine(address):
@@ -66,27 +71,55 @@ def _describe_url(address: str) -> dict:
     return {"dialect": dialect, "label": f"{host}{port}/{db_name}"}
 
 
+@contextmanager
+def user_context(owner: str | None):
+    norm = owner.strip().lower() if owner else None
+    token = _active_owner.set(norm)
+    try:
+        yield
+    finally:
+        _active_owner.reset(token)
+
+
 def _expire_if_idle():
     global engine, _current_url, _user_connected
-    previous = None
+    owner = _active_owner.get()
+    now = monotonic()
+    disposed = []
     with _engine_lock:
-        if engine is not None and _user_connected and (monotonic() - _last_activity) > IDLE_DISCONNECT_SECONDS:
-            previous = engine
+        if owner:
+            entry = _user_engines.get(owner)
+            if entry and (now - entry["last_activity"]) > IDLE_DISCONNECT_SECONDS:
+                disposed.append(entry["engine"])
+                _user_engines.pop(owner, None)
+        elif engine is not None and _user_connected and (now - _last_activity) > IDLE_DISCONNECT_SECONDS:
+            disposed.append(engine)
             engine = None
             _current_url = ""
             _user_connected = False
-    if previous is not None:
-        previous.dispose()
+    for prev in disposed:
+        prev.dispose()
 
 
 def get_current_url() -> str:
+    owner = _active_owner.get()
     with _engine_lock:
+        if owner:
+            entry = _user_engines.get(owner)
+            return entry["url"] if entry else ""
         return _current_url
 
 
 def current_db_info() -> dict:
     _expire_if_idle()
+    owner = _active_owner.get()
     with _engine_lock:
+        if owner:
+            entry = _user_engines.get(owner)
+            if not entry:
+                return {"connected": False, "dialect": "", "label": "Disconnected"}
+            desc = _describe_url(entry["url"])
+            return {**desc, "connected": True}
         if engine is None:
             return {"connected": False, "dialect": "", "label": "Disconnected"}
         if _current_url:
@@ -99,11 +132,18 @@ def current_db_info() -> dict:
 
 def disconnect_engine() -> dict:
     global engine, _current_url, _user_connected
+    owner = _active_owner.get()
+    previous = None
     with _engine_lock:
-        previous = engine
-        engine = None
-        _current_url = ""
-        _user_connected = False
+        if owner:
+            entry = _user_engines.pop(owner, None)
+            if entry:
+                previous = entry["engine"]
+        else:
+            previous = engine
+            engine = None
+            _current_url = ""
+            _user_connected = False
     if previous is not None:
         previous.dispose()
     return {"connected": False, "dialect": "", "label": "Disconnected"}
@@ -124,21 +164,38 @@ def _verify_read_connection(target_engine):
 
 def switch_engine(address: str) -> dict:
     global engine, _current_url, _last_activity, _user_connected
-    candidate = make_engine(address.strip())
+    clean_addr = address.strip()
+    candidate = make_engine(clean_addr)
     try:
         _verify_read_connection(candidate)
     except Exception:
         candidate.dispose()
         raise
+    owner = _active_owner.get()
+    disposed = []
     with _engine_lock:
-        previous = engine
-        engine = candidate
-        _current_url = address.strip()
-        _last_activity = monotonic()
-        _user_connected = True
-    if previous is not None:
-        previous.dispose()
-    return _describe_url(address.strip())
+        if owner:
+            old = _user_engines.pop(owner, None)
+            if old:
+                disposed.append(old["engine"])
+            _user_engines[owner] = {
+                "engine": candidate,
+                "url": clean_addr,
+                "last_activity": monotonic(),
+            }
+            while len(_user_engines) > MAX_USER_ENGINES:
+                _, evicted = _user_engines.popitem(last=False)
+                disposed.append(evicted["engine"])
+        else:
+            if engine is not None:
+                disposed.append(engine)
+            engine = candidate
+            _current_url = clean_addr
+            _last_activity = monotonic()
+            _user_connected = True
+    for prev in disposed:
+        prev.dispose()
+    return _describe_url(clean_addr)
 
 
 def save_uploaded_sqlite(filename: str, data_base64: str) -> dict:
@@ -163,10 +220,18 @@ def save_uploaded_sqlite(filename: str, data_base64: str) -> dict:
 def read_connection():
     global _last_activity
     _expire_if_idle()
+    owner = _active_owner.get()
     with _engine_lock:
-        active = engine
-        if active is not None:
-            _last_activity = monotonic()
+        if owner:
+            entry = _user_engines.get(owner)
+            active = entry["engine"] if entry else None
+            if entry is not None:
+                entry["last_activity"] = monotonic()
+                _user_engines.move_to_end(owner)
+        else:
+            active = engine
+            if active is not None:
+                _last_activity = monotonic()
     if active is None:
         raise ValueError("No database connected. Connect a database first.")
     with active.connect() as conn:

@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Database, Upload, Link2, RotateCcw, Unplug, X, Loader2, ShieldCheck, Copy, Check, ChevronDown } from 'lucide-react'
 import { connectDb, disconnectDb, resetDb, uploadDb } from '../api'
 
@@ -24,13 +24,23 @@ function toBase64(buffer) {
   return btoa(binary)
 }
 
-export default function ConnectDbModal({ open, onClose, onConnected, currentDb }) {
+export default function ConnectDbModal({ open, onClose, onConnected, currentDb, initialUrl = '' }) {
   const [tab, setTab] = useState('url')
   const [dbUrl, setDbUrl] = useState('')
+  const [dbPassword, setDbPassword] = useState('')
   const [file, setFile] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
+
+  useEffect(() => {
+    if (open) {
+      setTab('url')
+      if (initialUrl) setDbUrl(initialUrl)
+      setDbPassword('')
+      setError('')
+    }
+  }, [open, initialUrl])
 
   if (!open) return null
 
@@ -48,7 +58,8 @@ export default function ConnectDbModal({ open, onClose, onConnected, currentDb }
     setBusy(true); setError('')
     try {
       const url = dbUrl.trim()
-      const res = await connectDb(url)
+      const res = await connectDb(url, dbPassword)
+      setDbPassword('')
       onConnected(res)
       onClose()
     } catch (err) {
@@ -142,10 +153,20 @@ export default function ConnectDbModal({ open, onClose, onConnected, currentDb }
               <span>SQLAlchemy Read-Only Connection URL</span>
               <input
                 type="text"
-                placeholder="postgresql+psycopg2://sql_agent_reader:pass@host:5432/neondb?sslmode=require"
+                placeholder="postgresql+psycopg2://sql_agent_reader@host:5432/neondb?sslmode=require"
                 value={dbUrl}
                 onChange={e => setDbUrl(e.target.value)}
                 required
+              />
+            </label>
+            <label>
+              <span>Database Password (per-user, never stored)</span>
+              <input
+                type="password"
+                placeholder="Enter your database password"
+                value={dbPassword}
+                onChange={e => setDbPassword(e.target.value)}
+                autoComplete="current-password"
               />
             </label>
             <div className="ro-note">

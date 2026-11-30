@@ -100,7 +100,7 @@ def _resolve_target(target, allowed):
     return None
 
 
-def schema():
+def schema(include_counts: bool = True):
     with db.read_connection() as conn:
         inspector = inspect(conn)
         result = []
@@ -157,15 +157,16 @@ def schema():
                     pass
 
             row_count = None
-            try:
-                quoted = _quote_table_ref(conn, name)
-                row_count = conn.exec_driver_sql(f"SELECT COUNT(*) FROM {quoted}").scalar_one()
-            except Exception:
+            if include_counts:
                 try:
-                    conn.rollback()
+                    quoted = _quote_table_ref(conn, name)
+                    row_count = conn.exec_driver_sql(f"SELECT COUNT(*) FROM {quoted}").scalar_one()
                 except Exception:
-                    pass
-                row_count = None
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
+                    row_count = None
 
             result.append({
                 "name": name,

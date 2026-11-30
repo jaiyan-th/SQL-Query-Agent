@@ -262,6 +262,55 @@ class AgentTests(unittest.TestCase):
             finally:
                 test_engine.dispose()
 
+    def test_per_user_db_isolation_and_password_sanitization(self):
+        import sqlite3
+        from app.main import _apply_db_password
+
+        u1 = self.api.post("/api/auth/signup", json={"name": "Alice Co", "email": "alice@co.com", "password": "password123"})
+        u2 = self.api.post("/api/auth/signup", json={"name": "Bob Co", "email": "bob@co.com", "password": "password123"})
+        self.assertEqual(u1.status_code, 200)
+        self.assertEqual(u2.status_code, 200)
+        h1 = {"Authorization": f"Bearer {u1.json()['token']}"}
+        h2 = {"Authorization": f"Bearer {u2.json()['token']}"}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db1 = Path(tmp) / "db1.sqlite"
+            db2 = Path(tmp) / "db2.sqlite"
+            for p, tbl in [(db1, "alice_orders"), (db2, "bob_invoices")]:
+                con = sqlite3.connect(p)
+                con.execute(f"CREATE TABLE {tbl} (id INTEGER PRIMARY KEY)")
+                con.commit()
+                con.close()
+
+            r1 = self.api.post("/api/db/connect", json={"db_url": "sqlite:///" + db1.as_posix()}, headers=h1)
+            self.assertEqual(r1.status_code, 200)
+            self.assertEqual([t["name"] for t in r1.json()["tables"]], ["alice_orders"])
+
+            r2 = self.api.post("/api/db/connect", json={"db_url": "sqlite:///" + db2.as_posix()}, headers=h2)
+            self.assertEqual(r2.status_code, 200)
+            self.assertEqual([t["name"] for t in r2.json()["tables"]], ["bob_invoices"])
+
+            # Bob disconnecting must NOT disconnect Alice
+            self.assertEqual(self.api.post("/api/db/disconnect", headers=h2).status_code, 200)
+            alice_schema = self.api.get("/api/schema", headers=h1)
+            self.assertEqual(alice_schema.status_code, 200)
+            self.assertEqual([t["name"] for t in alice_schema.json()["tables"]], ["alice_orders"])
+            bob_schema = self.api.get("/api/schema", headers=h2)
+            self.assertFalse(bob_schema.json()["db"]["connected"])
+            self.assertEqual(self.api.post("/api/db/disconnect", headers=h1).status_code, 200)
+
+        with self.assertRaises(ValueError):
+            _apply_db_password("postgresql+psycopg2://reader@db.example.com:5432/neondb", None)
+        with self.assertRaises(ValueError):
+            _apply_db_password("postgresql+psycopg2://reader:PASSWORD@db.example.com:5432/neondb", "")
+        injected = _apply_db_password("postgresql+psycopg2://reader@db.example.com:5432/neondb", "secret-pw")
+        self.assertIn(":secret-pw@", injected)
+        sanitized = auth.sanitize_db_url(injected)
+        self.assertNotIn("secret-pw", sanitized)
+        enc = auth._encrypt_text(sanitized)
+        self.assertTrue(enc.startswith("enc:v1:"))
+        self.assertEqual(auth._decrypt_text(enc), sanitized)
+
 
 if __name__ == "__main__":
     unittest.main()

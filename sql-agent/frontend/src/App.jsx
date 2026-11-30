@@ -63,6 +63,7 @@ export default function App() {
   const [tables, setTables] = useState([])
   const [dbInfo, setDbInfo] = useState(null)
   const [connectOpen, setConnectOpen] = useState(false)
+  const [connectInitialUrl, setConnectInitialUrl] = useState('')
   const [howOpen, setHowOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [state, setState] = useState('loading')
@@ -158,6 +159,12 @@ export default function App() {
 
   async function reconnectDb(item) {
     if (pending.current || busy) return
+    if (item.requires_password) {
+      setError('')
+      setConnectInitialUrl(item.db_url || '')
+      setConnectOpen(true)
+      return
+    }
     setBusy(true); setError('')
     try {
       const res = await reconnectDbApi(item.id)
@@ -165,6 +172,7 @@ export default function App() {
     } catch (e) {
       if (e.status === 401) { logout(); return }
       setError(e.message)
+      setConnectInitialUrl(item.db_url || '')
       setConnectOpen(true)
     } finally {
       setBusy(false)
@@ -350,19 +358,19 @@ export default function App() {
   }
 
   return <div className="shell light">
-    <Sidebar {...{ tables, state, reload, open, newChat, busy, user, dbInfo, dbHistory, history, activeChatId }} onReconnectDb={reconnectDb} onDeleteDbHistory={deleteDbHistory} onSelectChat={selectChat} onDeleteChat={deleteChat} onOpenConnect={() => setConnectOpen(true)} onOpenHow={() => setHowOpen(true)} onOpenProfile={() => setProfileOpen(true)} onLogout={logout} close={() => setOpen(false)} />
+    <Sidebar {...{ tables, state, reload, open, newChat, busy, user, dbInfo, dbHistory, history, activeChatId }} onReconnectDb={reconnectDb} onDeleteDbHistory={deleteDbHistory} onSelectChat={selectChat} onDeleteChat={deleteChat} onOpenConnect={() => { setConnectInitialUrl(''); setConnectOpen(true) }} onOpenHow={() => setHowOpen(true)} onOpenProfile={() => setProfileOpen(true)} onLogout={logout} close={() => setOpen(false)} />
     <main><header><button className="mobile icon" aria-label="Open sidebar" onClick={() => setOpen(true)}><Menu/></button>
       <SquareTerminal size={17}/><strong>Query workspace</strong>
       <button type="button" className="help-btn" onClick={() => setHowOpen(true)} title="How to use and how it works">
         <HelpCircle size={13}/> How to use
       </button>
-      <button type="button" className="read-only" onClick={() => setConnectOpen(true)} title="Connect or disconnect read-only database">
+      <button type="button" className="read-only" onClick={() => { setConnectInitialUrl(''); setConnectOpen(true) }} title="Connect or disconnect read-only database">
         <LockKeyhole size={12}/> {dbInfo?.connected === false ? 'Disconnected' : `Read only${dbInfo?.dialect ? ` · ${dbInfo.dialect}` : ''}`}
       </button></header>
       <Chat {...{ messages, busy, send, draft, setDraft }}/></main>
-    <ConnectDbModal open={connectOpen} onClose={() => setConnectOpen(false)} onConnected={handleDbConnected} currentDb={dbInfo} />
+    <ConnectDbModal open={connectOpen} onClose={() => { setConnectOpen(false); setConnectInitialUrl('') }} onConnected={handleDbConnected} currentDb={dbInfo} initialUrl={connectInitialUrl} />
     <HowItWorksModal open={howOpen} onClose={() => setHowOpen(false)} />
-    <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} user={user} dbInfo={dbInfo} historyCount={history.length} onOpenConnect={() => setConnectOpen(true)} onClearHistory={clearHistory} onLogout={logout} />
+    <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} user={user} dbInfo={dbInfo} historyCount={history.length} onOpenConnect={() => { setConnectInitialUrl(''); setConnectOpen(true) }} onClearHistory={clearHistory} onLogout={logout} />
     {error && <div role="alert" className="toast">{error}<button aria-label="Dismiss error" onClick={() => setError('')}><X size={16}/></button></div>}
   </div>
 }
