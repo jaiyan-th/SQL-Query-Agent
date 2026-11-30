@@ -358,7 +358,7 @@ def list_database_history(user_id: int, limit: int = 10) -> list[dict]:
                 saved_databases_table.c.last_connected_at,
             )
             .where(saved_databases_table.c.user_id == user_id)
-            .order_by(desc(saved_databases_table.c.last_connected_at))
+            .order_by(desc(saved_databases_table.c.last_connected_at), desc(saved_databases_table.c.id))
             .limit(limit)
         ).mappings().all()
     items = []

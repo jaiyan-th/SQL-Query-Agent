@@ -95,9 +95,9 @@ def _expire_if_idle():
     with _engine_lock:
         if owner:
             entry = _user_engines.get(owner)
-            if entry and (now - entry["last_activity"]) > IDLE_DISCONNECT_SECONDS:
+            if entry and entry["engine"] is not None and (now - entry["last_activity"]) > IDLE_DISCONNECT_SECONDS:
                 disposed.append(entry["engine"])
-                _user_engines.pop(owner, None)
+                _user_engines[owner] = {"engine": None, "url": "", "last_activity": now}
         elif engine is not None and _user_connected and (now - _last_activity) > IDLE_DISCONNECT_SECONDS:
             disposed.append(engine)
             engine = None
@@ -110,9 +110,8 @@ def _expire_if_idle():
 def get_current_url() -> str:
     owner = _active_owner.get()
     with _engine_lock:
-        if owner:
-            entry = _user_engines.get(owner)
-            return entry["url"] if entry else ""
+        if owner and owner in _user_engines:
+            return _user_engines[owner]["url"]
         return _current_url
 
 
@@ -120,9 +119,9 @@ def current_db_info() -> dict:
     _expire_if_idle()
     owner = _active_owner.get()
     with _engine_lock:
-        if owner:
-            entry = _user_engines.get(owner)
-            if not entry:
+        if owner and owner in _user_engines:
+            entry = _user_engines[owner]
+            if entry["engine"] is None:
                 return {"connected": False, "dialect": "", "label": "Disconnected"}
             desc = _describe_url(entry["url"])
             return {**desc, "connected": True}
@@ -142,9 +141,11 @@ def disconnect_engine() -> dict:
     previous = None
     with _engine_lock:
         if owner:
-            entry = _user_engines.pop(owner, None)
-            if entry:
+            entry = _user_engines.get(owner)
+            if entry and entry["engine"] is not None:
                 previous = entry["engine"]
+            _user_engines[owner] = {"engine": None, "url": "", "last_activity": monotonic()}
+            _user_engines.move_to_end(owner)
         else:
             previous = engine
             engine = None
@@ -192,7 +193,8 @@ def switch_engine(address: str) -> dict:
             }
             while len(_user_engines) > MAX_USER_ENGINES:
                 _, evicted = _user_engines.popitem(last=False)
-                disposed.append(evicted["engine"])
+                if evicted["engine"] is not None:
+                    disposed.append(evicted["engine"])
         else:
             if engine is not None:
                 disposed.append(engine)
@@ -229,10 +231,10 @@ def read_connection():
     _expire_if_idle()
     owner = _active_owner.get()
     with _engine_lock:
-        if owner:
-            entry = _user_engines.get(owner)
-            active = entry["engine"] if entry else None
-            if entry is not None:
+        if owner and owner in _user_engines:
+            entry = _user_engines[owner]
+            active = entry["engine"]
+            if active is not None:
                 entry["last_activity"] = monotonic()
                 _user_engines.move_to_end(owner)
         else:
