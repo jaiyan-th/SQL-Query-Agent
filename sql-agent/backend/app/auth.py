@@ -29,7 +29,7 @@ from sqlalchemy import (
     select,
     update,
 )
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
@@ -282,7 +282,16 @@ def sanitize_db_url(db_url: str) -> str:
         url = make_url(clean)
         if url.get_backend_name() == "sqlite":
             return clean
-        return url.set(password=None).render_as_string(hide_password=False)
+        sanitized = URL.create(
+            drivername=url.drivername,
+            username=url.username,
+            password=None,
+            host=url.host,
+            port=url.port,
+            database=url.database,
+            query=url.query,
+        )
+        return sanitized.render_as_string(hide_password=False)
     except Exception:
         return ""
 
