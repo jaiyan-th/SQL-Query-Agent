@@ -152,6 +152,15 @@ Open **http://localhost:8000**. The multi-stage `Dockerfile` builds the React ap
 - In-memory history retains up to 8 exchanges (16 messages) per session across up to 100 LRU sessions in one server process and is cleared by **New chat**. Keep Uvicorn on 1 worker so in-memory sessions stay consistent.
 - `app/tools.py` lists tables/views (across non-system schemas in PostgreSQL), describes columns/keys with up to 3 sample rows, and executes validated SQL capped at 100 rows. Table descriptions, sample values, and result rows are transmitted to Groq; connect only datasets appropriate for that disclosure.
 
+### Why Tool-Calling SQL Agent Instead of RAG?
+
+This project uses a **schema-grounded tool-calling SQL agent** rather than vector-based RAG (Retrieval-Augmented Generation):
+
+- **Exact analytics**: Aggregations (`SUM`, `COUNT`, `AVG`, `GROUP BY`, joins, and date filters) are computed directly by SQLite, PostgreSQL, or MySQL instead of being approximated from chunked text.
+- **Zero indexing lag**: Connecting a new database URL or uploading a `.sqlite` file works immediately without building or syncing vector embeddings.
+- **Full verifiability**: Every answer backed by data exposes the exact `sql_used` alongside the returned rows and charts.
+- **When RAG applies**: Vector retrieval is suited for unstructured documents or massive schemas (hundreds of tables) where a hybrid **Schema RAG + SQL tool-calling** layer can pre-filter relevant tables before running `run_sql`.
+
 ## Example Questions
 
 1. How many customers do we have?
